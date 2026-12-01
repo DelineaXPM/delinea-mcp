@@ -5,7 +5,8 @@ description: Install and verify what the Delinea plugin needs to start its MCP s
 
 # Set up the Delinea plugin
 
-The Delinea MCP server starts with `uvx --no-config delinea-mcp==3.1.0`. That needs one
+The plugin starts the Delinea MCP server with
+`uvx --no-config --python 3.13 delinea-mcp==3.1.0 --plugin`. That needs one
 tool: **uv**, which provides `uvx` and downloads the Python version the
 server runs on. Nothing else is required.
 

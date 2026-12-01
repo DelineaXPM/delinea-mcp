@@ -1,5 +1,9 @@
 # Plugin Directory Validation Report
 
+<!-- Verbatim transcript of the directory validator output: keep its long
+     lines and bold labels. -->
+<!-- markdownlint-disable MD013 MD036 -->
+
 ## Validation
 
 `release/current @ 455d611` · 7 checks · [Re-validate]
