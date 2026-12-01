@@ -119,11 +119,14 @@ def read_only_tools() -> set[str]:
     return names | READ_ONLY_EXTRA_TOOLS
 
 
-# Normalized (lowercase, letters and digits only) preset spellings.
+# Accepted preset spellings, lowercased. Exact match only, so free text such
+# as ``all!`` or ``all.tools`` counts as unknown (read-only), not ``all``.
 _PRESETS = {
+    "read-only": "read-only",
+    "read_only": "read-only",
     "readonly": "read-only",
     "all": "all",
-    "alltools": "all",
+    "all tools": "all",
     "custom": "custom",
 }
 
@@ -139,7 +142,7 @@ def _tool_preset(raw: str) -> str | None:
     """
     if not raw.strip():
         return None
-    preset = _PRESETS.get("".join(ch for ch in raw.lower() if ch.isalnum()))
+    preset = _PRESETS.get(raw.strip().lower())
     if preset is None:
         logger.warning("Unknown tool preset %r; using read-only", raw)
         return "read-only"
@@ -352,6 +355,10 @@ def run_server(argv: list[str] | None = None) -> None:
     # user_platform_tools read settings at import time, before argparse runs.
     if args.plugin and not manifest_mode():
         parser.error("--plugin must be in sys.argv (manifest mode reads sys.argv)")
+    # A config file would override the plugin settings, including where the
+    # password is sent, so the manifest launch never reads one.
+    if args.config and manifest_mode():
+        parser.error("--config can't be used with --plugin")
 
     if args.config:
         # Validate and sanitize the provided config path

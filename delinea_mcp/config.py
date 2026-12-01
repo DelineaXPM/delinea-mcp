@@ -29,6 +29,7 @@ _PLUGIN_OPTIONS = {
     "DELINEA_ENABLED_TOOLS": "enabled_tools",
     "DELINEA_SECRET_REVEAL_MODE": "allow_plaintext_reveal",
 }
+_SECRET_OPTIONS = {"DELINEA_PASSWORD", "PLATFORM_SERVICE_PASSWORD"}
 
 
 def manifest_mode() -> bool:
@@ -49,7 +50,10 @@ def getenv(name: str, default: str | None = None) -> str | None:
     if not key:
         return default
     value = os.getenv(f"CLAUDE_PLUGIN_OPTION_{key.upper()}", default)
-    return value.strip() if isinstance(value, str) else value
+    # Passwords are opaque: a leading or trailing space may be part of one.
+    if name in _SECRET_OPTIONS or not isinstance(value, str):
+        return value
+    return value.strip()
 
 
 def load_config(path: str | Path = DEFAULT_PATH) -> dict[str, Any]:

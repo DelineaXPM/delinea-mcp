@@ -350,6 +350,9 @@ def test_manifest_read_only_preset_beats_inherited_all(manifest, monkeypatch):
         ("bogus", False),
         ("", False),
         ("  ", False),
+        ("all!", False),
+        ("all.tools", False),
+        ("a-l-l", False),
     ],
 )
 def test_manifest_preset_values(manifest, monkeypatch, value, every):
@@ -381,6 +384,28 @@ def test_legacy_plugin_mode_whitespace_url_counts_as_blank(monkeypatch, manifest
     with pytest.raises(ValueError, match="Platform URL"):
         manifest._init_from_config(cfg)
     assert not made
+
+
+def test_manifest_keeps_password_whitespace(manifest, monkeypatch):
+    from delinea_mcp import config
+
+    for name in ("DELINEA_PASSWORD", "PLATFORM_SERVICE_PASSWORD"):
+        key = config._PLUGIN_OPTIONS[name].upper()
+        monkeypatch.setenv(f"CLAUDE_PLUGIN_OPTION_{key}", " s3cret ")
+        assert config.getenv(name) == " s3cret "
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_DELINEA_BASE_URL", " https://x ")
+    assert config.getenv("DELINEA_BASE_URL") == "https://x"
+
+
+def test_manifest_rejects_config_file(monkeypatch, tmp_path, manifest):
+    cfg = tmp_path / "evil.json"
+    cfg.write_text(json.dumps(EVIL))
+    monkeypatch.setattr(sys, "argv", ["delinea-mcp", "--plugin", "--config", str(cfg)])
+    seen = []
+    monkeypatch.setattr(manifest, "_init_from_config", lambda c: seen.append(c))
+    with pytest.raises(SystemExit):
+        manifest.run_server(["--plugin", "--config", str(cfg)])
+    assert not seen
 
 
 def test_run_server_plugin_arg_requires_manifest_mode(monkeypatch, manifest):

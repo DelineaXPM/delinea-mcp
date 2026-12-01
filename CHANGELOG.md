@@ -29,6 +29,11 @@
 - In plugin mode, a Secret Server URL made only of spaces now counts as
   blank. The server stops with an error instead of falling back to
   `https://localhost/SecretServer`.
+- `--config` can't be combined with `--plugin`: a config file would
+  override the plugin's settings.
+- Tool presets match exactly (any case): `read-only`, `read_only`,
+  `readonly`, `all`, `all tools` or `custom`. Other spellings, such as
+  `alltools` or `all!`, now count as unknown and give read-only.
 
 ## v3.0.0 — read and write tools split
 
