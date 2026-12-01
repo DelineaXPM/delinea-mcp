@@ -126,8 +126,7 @@ plugin `version` and the pinned `uvx` version together with `pyproject.toml` on
 every release. The Claude plugin directory tracks the `release/current`
 branch, which `publish-pypi.yml` moves to the release commit only after PyPI
 publishes it; never push to `release/current` by hand. Run
-`claude plugin validate ./plugins/delinea` (with Claude Code 2.1.271 or later:
-the Tool access picker uses `options`, which older versions reject). Settings
+`claude plugin validate ./plugins/delinea` with Claude Code 2.1.271 or later. Settings
 are listed required first, titled `Required: ...`,
 then optional ones titled `Optional: ...` (`userConfig` has no sections, so the
 order and title prefixes are the grouping; `tests/test_plugin_tool_defaults.py`
@@ -135,9 +134,8 @@ checks it). Keep `userConfig` key names stable: renaming one loses users' saved
 values. The Platform URL is the primary setting; the Secret Server URL
 (`delinea_base_url`) is an override, otherwise found through the Platform's
 vault broker (`DelineaSession.discover_vault_url`).
-`hooks/check-deps.sh` is a check-only `SessionStart` hook (keep it free of
-shell variables and installs so the directory validator doesn't hold it);
-`skills/setup/` installs uv only with per-command user approval. Credential
+The plugin has no hooks (the directory validator rejects a hook script that
+uses any variable but `CLAUDE_PLUGIN_ROOT`); `skills/setup/` installs uv only with per-command user approval. Credential
 handoff over stdio needs no external tools: `delinea_mcp/field_push.py` runs
 under the server's own `sys.executable`.
 
@@ -184,7 +182,7 @@ Tools are dynamically registered based on:
 1. Available configuration (StrongDM tools only register with `strongdm_enabled: true`)
 2. `enabled_tools` configuration (empty list = all tools enabled), then the
    tool preset (`tool_preset` / `DELINEA_TOOL_PRESET`, the plugin's "Tool
-   access" picker: `read-only`, `all`, `custom` with `DELINEA_ENABLED_TOOLS`);
+   access" setting: `read-only`, `all`, `custom` with `DELINEA_ENABLED_TOOLS`);
    see `_select_tools` in `delinea_mcp/server.py`
 3. Platform tools require platform-specific configuration
 
@@ -287,7 +285,7 @@ Anthropic's review. The sources of truth are:
 - Submission guide: <https://claude.com/docs/connectors/building/submission>
 
 After a substantial change to tools (new, renamed, split, or re-described
-tools), the plugin folder (`plugins/delinea/`: manifest, hooks, skills,
+tools), the plugin folder (`plugins/delinea/`: manifest, skills,
 scripts, README) or what the server sends or fetches, fetch those pages
 again and check the change against them; they change over time. Fix
 anything that fails, and update the rules below if the pages added any.

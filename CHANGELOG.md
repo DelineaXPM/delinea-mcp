@@ -1,5 +1,40 @@
 # Release Notes
 
+## v3.1.0 — plugin directory compliance
+
+### Plugin
+
+- The plugin no longer has a startup hook. If `/mcp` shows the delinea
+  server failed, run `/delinea:setup`. With blank settings, `health_check`
+  says to fill them in under `/plugin` → Delinea → configure.
+- Tool access is now typed in instead of picked from a list: `read-only`,
+  `all` (the default) or `custom`. An unknown or blank value counts as
+  read-only. Old values such as `All tools` and `Read-only` still work.
+- The plugin passes its settings to the server as `CLAUDE_PLUGIN_OPTION_*`
+  variables and starts it with `--plugin`. In that mode the server ignores
+  connection, credential, tool-access and reveal settings inherited from your
+  shell (`DELINEA_BASE_URL`, `PLATFORM_HOSTNAME`, `DELINEA_USERNAME`,
+  `DELINEA_PASSWORD`, `DELINEA_TOOL_PRESET`, `DELINEA_ENABLED_TOOLS`,
+  `DELINEA_SECRET_REVEAL_MODE` and the like), so they can't redirect the
+  sign-in or change which tools are enabled.
+- `/delinea:setup` no longer offers uv's official installer script. Use
+  Homebrew, WinGet, Scoop, pipx, or the private Python environment option,
+  or follow uv's own install instructions.
+
+### Server
+
+- New `--plugin` option, used by the plugin manifest (see above).
+  `DELINEA_MCP_PLUGIN=1` still works for a server added by hand with
+  `claude mcp add`.
+- In plugin mode, a Secret Server URL made only of spaces now counts as
+  blank. The server stops with an error instead of falling back to
+  `https://localhost/SecretServer`.
+- `--config` can't be combined with `--plugin`: a config file would
+  override the plugin's settings.
+- Tool presets match exactly (any case): `read-only`, `read_only`,
+  `readonly`, `all`, `all tools` or `custom`. Other spellings, such as
+  `alltools` or `all!`, now count as unknown and give read-only.
+
 ## v3.0.0 — read and write tools split
 
 ### Breaking: tools that mixed reads and writes are split
