@@ -71,7 +71,7 @@ For a value that Secret Server can't generate, such as a cloud API key:
 
 If `set_secret_field_environment_variable` or
 `create_secret_with_generated_password` isn't available, the plugin's
-**Tool access** setting leaves it out (**Read-only**, or a **Custom** list
+**Tool access** setting leaves it out (`read-only`, or a `custom` list
 without it). Tell the user they can change it under `/plugin` → Delinea →
 **Tool access**. Don't work around it.
 

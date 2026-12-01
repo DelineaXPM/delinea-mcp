@@ -8,7 +8,8 @@ manage folders, users, groups, roles and access requests.
 ## What's included
 
 - **The Delinea MCP server** ([`delinea-mcp`](https://pypi.org/project/delinea-mcp/)
-  on PyPI), started on your machine with `uvx --no-config delinea-mcp==3.0.0`.
+  on PyPI), started on your machine with
+  `uvx --no-config --python 3.13 delinea-mcp==3.1.0 --plugin`.
 - **no-secret-visibility skill**: teaches Claude to hand credentials straight
   to the programs that need them, and to reveal a password only after you
   approve it in your client.
@@ -18,24 +19,21 @@ manage folders, users, groups, roles and access requests.
   install it, then installs it, makes it available to Claude Code and
   downloads the server. The work is done by `scripts/setup-uv.sh`, a
   readable script that never uses `sudo`.
-- **A startup check**: when a Claude Code session starts, a small script
-  (`hooks/check-deps.sh`) checks that the plugin's settings were entered
-  and that `uvx` can be found. It installs nothing and prints nothing when
-  all is well; otherwise it tells Claude how to fix it, such as offering
+- **If it doesn't start**: if `/mcp` shows delinea as failed, run
   `/delinea:setup`.
 
 ## Requirements
 
 <!-- markdownlint-disable MD013 -->
 
-| Requirement                                                   | Why                                                                                                                           | How you get it                                                                                                                                                              |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code 2.1.271 or later                                  | The MCP server runs on your machine. Claude chat on the web and mobile doesn't load local servers; the skills load everywhere | [Install Claude Code](https://code.claude.com/docs/en/setup). Earlier versions can't show the plugin's Tool access picker                                                   |
-| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Provides `uvx`, which starts the server                                                                                       | Run `/delinea:setup`, or install it yourself: `brew install uv`, `winget install --id=astral-sh.uv -e`, `pipx install uv`, or uv's official installer                       |
-| Python 3.13                                                   | The server's runtime                                                                                                          | If Python 3.13 isn't installed, uv downloads it from GitHub (`astral-sh/python-build-standalone`). Where downloads are blocked, install Python 3.13 yourself and uv uses it |
-| Network access to PyPI                                        | First start of each version downloads `delinea-mcp`                                                                           | Allow `pypi.org` and `files.pythonhosted.org`. Behind a TLS-inspecting proxy, set `UV_NATIVE_TLS=1`                                                                         |
-| A Delinea Platform tenant and service account                 | Signing in. The plugin finds your Secret Server from the Platform                                                             | A `<tenant>.delinea.app` tenant and a service account with only the permissions you want Claude to have                                                                     |
-| Or: a standalone Secret Server account                        | Only for a Secret Server that isn't on the Delinea Platform (Cloud or on-premises)                                            | A dedicated **Application Account**. Secret Server 12.1+ blocks password sign-in for regular users by default                                                               |
+| Requirement                                                   | Why                                                                                                                           | How you get it                                                                                                                                                                                                 |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code 2.1.271 or later                                  | The MCP server runs on your machine. Claude chat on the web and mobile doesn't load local servers; the skills load everywhere | [Install Claude Code](https://code.claude.com/docs/en/setup)                                                                                                                                                   |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Provides `uvx`, which starts the server                                                                                       | Run `/delinea:setup`, or install it yourself: `brew install uv`, `winget install --id=astral-sh.uv -e`, `pipx install uv`, or see [uv's install docs](https://docs.astral.sh/uv/getting-started/installation/) |
+| Python 3.13                                                   | The server's runtime                                                                                                          | If Python 3.13 isn't installed, uv downloads it from GitHub (`astral-sh/python-build-standalone`). Where downloads are blocked, install Python 3.13 yourself and uv uses it                                    |
+| Network access to PyPI                                        | First start of each version downloads `delinea-mcp`                                                                           | Allow `pypi.org` and `files.pythonhosted.org`. Behind a TLS-inspecting proxy, set `UV_NATIVE_TLS=1`                                                                                                            |
+| A Delinea Platform tenant and service account                 | Signing in. The plugin finds your Secret Server from the Platform                                                             | A `<tenant>.delinea.app` tenant and a service account with only the permissions you want Claude to have                                                                                                        |
+| Or: a standalone Secret Server account                        | Only for a Secret Server that isn't on the Delinea Platform (Cloud or on-premises)                                            | A dedicated **Application Account**. Secret Server 12.1+ blocks password sign-in for regular users by default                                                                                                  |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -45,9 +43,9 @@ not curl, jq or other command-line tools.
 ## Platform support
 
 macOS and Linux are supported. **Windows support is experimental**: the
-server and skills are platform-neutral, but the startup check and the
-`/delinea:setup` helper are shell scripts that run under Git Bash and
-haven't been verified on Windows yet.
+server and skills are platform-neutral, but the
+`/delinea:setup` helper is a shell script that runs under Git Bash and
+hasn't been verified on Windows yet.
 
 ## Configuration
 
@@ -59,13 +57,13 @@ ones come first, titled **Required:**; everything below them is titled
 
 <!-- markdownlint-disable MD013 -->
 
-| Setting              | Notes                                                                                                                                                                 |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Delinea Platform URL | For example `https://example.delinea.app`. The plugin signs in through the Platform and looks up your Secret Server from it, so you don't enter a Secret Server URL   |
-| Client ID            | Your Platform service account's client ID                                                                                                                             |
-| Client secret        | Stored in your operating system's credential store                                                                                                                    |
-| Tool access          | **Read-only**, **All tools** (the default) or **Custom**. See below                                                                                                   |
-| Custom tool list     | Only with **Custom** tool access: comma-separated tool names, for example `get_secret,search_secrets,get_secret_environment_variable`. Ignored with the other choices |
+| Setting              | Notes                                                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Delinea Platform URL | For example `https://example.delinea.app`. The plugin signs in through the Platform and looks up your Secret Server from it, so you don't enter a Secret Server URL |
+| Client ID            | Your Platform service account's client ID                                                                                                                           |
+| Client secret        | Stored in your operating system's credential store                                                                                                                  |
+| Tool access          | `read-only`, `all` (the default) or `custom`. See below                                                                                                             |
+| Custom tool list     | Only with `custom` tool access: comma-separated tool names, for example `get_secret,search_secrets,get_secret_environment_variable`. Ignored with the other choices |
 
 ### Optional settings
 
@@ -80,7 +78,7 @@ ones come first, titled **Required:**; everything below them is titled
 
 ### Tool access
 
-- **Read-only**: search and browse secrets, folders, users and roles; view
+- `read-only`: search and browse secrets, folders, users and roles; view
   secrets with passwords masked; run Secret Server and Platform reports; and
   hand credentials to programs without showing them
   (`get_secret_environment_variable`). Nothing in Secret Server or the
@@ -88,10 +86,10 @@ ones come first, titled **Required:**; everything below them is titled
   that's deleted afterwards. A secret that requires check-out is checked out
   and back in when its credential is handed over, so a secret set to change
   its password on check-in gets a new password.)
-- **All tools**: everything in read-only, plus creating, updating, rotating
+- `all`: everything in read-only, plus creating, updating, rotating
   and deleting secrets, folders, users, groups and roles, and answering
   access requests.
-- **Custom**: only the tools in **Custom tool list**. If the list is empty,
+- `custom`: only the tools in **Custom tool list**. If the list is empty,
   the plugin falls back to read-only.
 
 **Allow revealing passwords** is separate: no choice above shows a password
@@ -123,10 +121,9 @@ become part of your conversation. To start the server, `uvx` downloads
 `delinea-mcp` from PyPI the first time each version runs. If Python 3.13
 isn't installed, `uvx` also downloads it from GitHub. Credential handoff
 files are written to a private temporary folder and are deleted when
-they're used, after 15 minutes, or when the server shuts down. The startup check only
-checks that the plugin's settings are entered and looks for `uvx` on your machine; `/delinea:setup` installs nothing until you approve
+they're used, after 15 minutes, or when the server shuts down. `/delinea:setup` installs nothing until you approve
 it, and then contacts only your chosen package source (Homebrew, WinGet,
-Scoop, PyPI, or astral.sh for uv's official installer).
+Scoop, or PyPI).
 
 Delinea's full privacy policy, including how to contact Delinea about
 privacy, is at <https://delinea.com/privacy-policy>.

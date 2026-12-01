@@ -10,12 +10,12 @@
 #   setup-uv.sh check                 Report what's installed and which install
 #                                     methods this machine supports (read-only)
 #   setup-uv.sh install <method>      Install uv with one method:
-#                                     brew | winget | scoop | pipx | pip-venv | official
+#                                     brew | winget | scoop | pipx | pip-venv
 #   setup-uv.sh link                  If uvx exists but isn't on PATH, link it
 #                                     into a user-writable folder that is
 #   setup-uv.sh prewarm <spec> [wheel]
 #                                     Download the server and Python ahead of
-#                                     time, e.g. `prewarm delinea-mcp==3.0.0`
+#                                     time, e.g. `prewarm delinea-mcp==3.1.0`
 
 # Status lines echo $(...) output on purpose; a failing probe just prints
 # an empty value, which the caller reads as "not found".
@@ -74,10 +74,8 @@ available_methods() {
     if [ "${os}" = windows ]; then
         have winget || have winget.exe && methods="${methods} winget"
         have scoop && methods="${methods} scoop"
-        have powershell.exe && methods="${methods} official"
     else
         [ "${os}" = macos ] && have brew && methods="${methods} brew"
-        { have curl || have wget; } && methods="${methods} official"
         [ "${os}" = linux ] && have brew && methods="${methods} brew"
     fi
     have pipx && methods="${methods} pipx"
@@ -121,7 +119,7 @@ cmd_install() {
         if [ -n "${available}" ]; then
             echo "Method '${method}' isn't available on this machine. Available: ${available}" >&2
         else
-            echo "No install method is available: this machine has no package manager uv supports, no curl or wget, and no Python with venv. Install one of those, or install uv manually: https://docs.astral.sh/uv/getting-started/installation/" >&2
+            echo "No install method is available: this machine has no package manager uv supports and no Python with venv. Install one of those, or install uv manually: https://docs.astral.sh/uv/getting-started/installation/" >&2
         fi
         return 2
         ;;
@@ -147,28 +145,6 @@ cmd_install() {
             "${VENV_DIR}/bin/python" -I -m pip install --disable-pip-version-check --quiet uv
         else
             "${VENV_DIR}/Scripts/python.exe" -I -m pip install --disable-pip-version-check --quiet uv
-        fi
-        ;;
-    official)
-        if [ "$(os_name)" = windows ]; then
-            powershell.exe -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-        else
-            # Download first so a failed download stops here instead of piping
-            # an empty or partial script into sh.
-            installer=$(mktemp) || return 1
-            if have curl; then
-                curl -LsSf https://astral.sh/uv/install.sh -o "${installer}"
-            else
-                wget -qO "${installer}" https://astral.sh/uv/install.sh
-            fi || {
-                rm -f "${installer}"
-                echo "Couldn't download uv's installer from astral.sh." >&2
-                return 1
-            }
-            sh "${installer}"
-            status=$?
-            rm -f "${installer}"
-            [ "${status}" -eq 0 ] || return "${status}"
         fi
         ;;
     *)

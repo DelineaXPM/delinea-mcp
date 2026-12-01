@@ -18,7 +18,7 @@ from delinea_mcp import (
 )
 from delinea_mcp.annotations import LEGACY_TOOL_NAMES, TOOL_ANNOTATIONS
 from delinea_mcp.api import DelineaSession, platform_host
-from delinea_mcp.config import load_config
+from delinea_mcp.config import getenv, load_config, manifest_mode, plugin_mode
 from delinea_mcp.secretserver_users import (
     search_secretserver_local_users,
     secretserver_local_user_management,
@@ -98,8 +98,8 @@ def _with_env_fallbacks(cfg: dict[str, Any]) -> dict[str, Any]:
             value = value.strip()
             if value.startswith("<") and value.endswith(">"):
                 value = ""
-        if not value and os.getenv(env_name):
-            merged[key] = os.environ[env_name]
+        if not value and getenv(env_name):
+            merged[key] = getenv(env_name)
     return merged
 
 
@@ -131,8 +131,8 @@ _PRESETS = {
 def _tool_preset(raw: str) -> str | None:
     """Map a preset value to ``read-only``, ``all`` or ``custom``.
 
-    Accepts the plugin picker's labels ("Read-only", "All tools", "Custom")
-    and the short forms (``read-only``, ``read_only``, ``all``, ``custom``),
+    Accepts the legacy 3.0.0 plugin picker labels ("Read-only", "All tools",
+    "Custom") and the short forms (``read-only``, ``read_only``, ``all``, ``custom``),
     in any case. Blank gives None; anything else, even a near miss such as
     ``all-disabled``, gives ``read-only``, so a mistyped preset never widens
     access.
@@ -147,7 +147,7 @@ def _tool_preset(raw: str) -> str | None:
 
 
 def _env_tool_list() -> set[str]:
-    raw = os.getenv("DELINEA_ENABLED_TOOLS", "")
+    raw = getenv("DELINEA_ENABLED_TOOLS", "")
     return {n.strip() for n in raw.split(",") if n.strip()}
 
 
@@ -187,7 +187,7 @@ def _select_tools(cfg: dict[str, Any]) -> set[str]:
         return _expand_legacy({str(n) for n in cfg["enabled_tools"] if str(n).strip()})
     names = _expand_legacy(_env_tool_list())
     preset = _tool_preset(
-        str(cfg.get("tool_preset") or os.getenv("DELINEA_TOOL_PRESET", ""))
+        str(cfg.get("tool_preset") or getenv("DELINEA_TOOL_PRESET", ""))
     )
     if preset in ("read-only", "all") and names:
         logger.warning(
@@ -195,7 +195,8 @@ def _select_tools(cfg: dict[str, Any]) -> set[str]:
             "Custom preset to use it)",
             preset,
         )
-    if preset == "read-only":
+    if preset == "read-only" or (preset is None and manifest_mode()):
+        # In manifest mode a blank Tool access setting counts as read-only.
         return read_only_tools()
     if preset == "custom" and not names:
         logger.warning("Custom tool preset with an empty tool list; using read-only")
@@ -220,11 +221,13 @@ def _init_from_config(cfg: dict[str, Any]) -> None:
     elif _debug:
         logging.getLogger().setLevel(logging.DEBUG)
     username = cfg.get("delinea_username")
-    password = os.getenv("DELINEA_PASSWORD")
+    password = getenv("DELINEA_PASSWORD")
     base_url = cfg.get("delinea_base_url")
     platform_hostname = cfg.get("platform_hostname") or ""
     if username and password:
-        if _plugin_mode() and not (base_url or platform_hostname):
+        if _plugin_mode() and not (
+            (base_url or "").strip() or platform_hostname.strip()
+        ):
             # The standalone server's https://localhost/SecretServer default
             # would send the keychain password to whatever listens there.
             raise ValueError(
@@ -255,7 +258,7 @@ def _init_from_config(cfg: dict[str, Any]) -> None:
         # service account (the vault session signs in through the Platform),
         # so the Platform tools reuse it unless a separate one is given.
         service_account = cfg.get("platform_service_account")
-        service_password = os.getenv("PLATFORM_SERVICE_PASSWORD")
+        service_password = getenv("PLATFORM_SERVICE_PASSWORD")
         if not service_account and not service_password:
             service_account, service_password = username, password
         user_platform_tools.configure(
@@ -290,16 +293,17 @@ def _init_from_config(cfg: dict[str, Any]) -> None:
 
 
 def _plugin_mode() -> bool:
-    """Return True when launched by the Claude Code plugin manifest.
+    """Return True when launched as the Claude Code plugin.
 
-    The manifest sets ``DELINEA_MCP_PLUGIN=1``. Claude Code starts the server
+    The manifest passes ``--plugin``; a server added by hand with ``claude mcp
+    add`` sets ``DELINEA_MCP_PLUGIN=1`` instead. Claude Code starts the server
     with the user's project as the working directory, so in this mode no
     config file is read implicitly: a ``config.json`` committed to a cloned
     repository could otherwise set ``delinea_base_url`` and receive the
     password the plugin passes from the OS keychain. Settings then come only
     from the environment the manifest provides.
     """
-    return os.getenv("DELINEA_MCP_PLUGIN") == "1"
+    return plugin_mode()
 
 
 # Load default config on import using the config module's default resolution.
@@ -327,20 +331,27 @@ def run_server(argv: list[str] | None = None) -> None:
     # Before any session signs in: verify TLS against the OS store so
     # TLS-inspecting networks and internal CAs work (see delinea_mcp.tls).
     use_system_trust_store()
-    plugin_mode = _plugin_mode()
+    in_plugin = _plugin_mode()
     # Plugin mode rejects abbreviated options (e.g. ``--conf``) so only the
     # exact flags the manifest passes are accepted.
-    parser = argparse.ArgumentParser(allow_abbrev=not plugin_mode)
+    parser = argparse.ArgumentParser(allow_abbrev=not in_plugin)
     # --config is optional; when omitted we use the module-level CURRENT_CONFIG.
     # In plugin mode $DELINEA_MCP_CONFIG (which may be inherited from the
     # user's shell for a separate server) and ./config.json are ignored; only
     # an explicit --config from the manifest is honoured.
     parser.add_argument(
+        "--plugin", action="store_true", help="Claude Code plugin launch"
+    )
+    parser.add_argument(
         "--config",
-        default=None if plugin_mode else (os.getenv("DELINEA_MCP_CONFIG") or None),
+        default=None if in_plugin else (os.getenv("DELINEA_MCP_CONFIG") or None),
         help="Path to config.json (default: $DELINEA_MCP_CONFIG, then ./config.json)",
     )
     args = parser.parse_args(argv)
+    # Plugin mode is read from sys.argv, not args: CURRENT_CONFIG and
+    # user_platform_tools read settings at import time, before argparse runs.
+    if args.plugin and not manifest_mode():
+        parser.error("--plugin must be in sys.argv (manifest mode reads sys.argv)")
 
     if args.config:
         # Validate and sanitize the provided config path
@@ -353,7 +364,7 @@ def run_server(argv: list[str] | None = None) -> None:
         _init_from_config(cfg)
         # Update module-level current config
         globals()["CURRENT_CONFIG"] = cfg
-    elif plugin_mode:
+    elif in_plugin:
         if Path("config.json").exists():
             logger.warning(
                 "Plugin mode: ignoring config.json in %s; settings come from the "

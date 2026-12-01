@@ -8,6 +8,8 @@ from urllib.parse import quote, urlsplit
 
 import requests
 
+from delinea_mcp.config import getenv
+
 logger = logging.getLogger(__name__)
 if os.getenv("DELINEA_DEBUG") and not logging.getLogger().handlers:
     logging.basicConfig(level=logging.DEBUG)  # pragma: no cover - config
@@ -341,9 +343,9 @@ class DelineaSession:
     )
 
     def __post_init__(self) -> None:
-        self.base_url = (self.base_url or os.getenv("DELINEA_BASE_URL") or "").strip()
+        self.base_url = (self.base_url or getenv("DELINEA_BASE_URL") or "").strip()
         self.platform_hostname = platform_host(
-            self.platform_hostname or os.getenv("PLATFORM_HOSTNAME", "")
+            self.platform_hostname or getenv("PLATFORM_HOSTNAME", "")
         )
         if not self.base_url and not self.platform_hostname:
             self.base_url = "https://localhost/SecretServer"
@@ -379,10 +381,8 @@ class DelineaSession:
         str
             Access token returned by the server.
         """
-        username = (
-            username or os.getenv("DELINEA_USERNAME") or os.getenv("DELINEA_USER")
-        )
-        password = password or os.getenv("DELINEA_PASSWORD")
+        username = username or getenv("DELINEA_USERNAME") or getenv("DELINEA_USER")
+        password = password or getenv("DELINEA_PASSWORD")
         if not username or not password:
             raise ValueError("username and password required")
         url = self.base_url.rstrip("/") + "/oauth2/token"
@@ -427,10 +427,10 @@ class DelineaSession:
         client_id = (
             client_id
             or self.username
-            or os.getenv("DELINEA_USERNAME")
-            or os.getenv("DELINEA_USER")
+            or getenv("DELINEA_USERNAME")
+            or getenv("DELINEA_USER")
         )
-        client_secret = client_secret or os.getenv("DELINEA_PASSWORD")
+        client_secret = client_secret or getenv("DELINEA_PASSWORD")
         if not client_id or not client_secret:
             raise ValueError("client_id and client_secret required")
         url = f"https://{self.platform_hostname}/identity/api/oauth2/token/xpmplatform"

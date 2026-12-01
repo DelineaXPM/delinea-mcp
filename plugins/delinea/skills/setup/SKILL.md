@@ -5,7 +5,7 @@ description: Install and verify what the Delinea plugin needs to start its MCP s
 
 # Set up the Delinea plugin
 
-The Delinea MCP server starts with `uvx --no-config delinea-mcp==3.0.0`. That needs one
+The Delinea MCP server starts with `uvx --no-config delinea-mcp==3.1.0`. That needs one
 tool: **uv**, which provides `uvx` and downloads the Python version the
 server runs on. Nothing else is required.
 
@@ -26,11 +26,16 @@ methods this machine supports, most recommended first) and `recommended=`:
 the install method to offer first.
 
 - `uvx_on_path=yes`: uv is fine. Skip to [step 4](#4-download-the-server).
+  If `/mcp` still shows delinea as failed, both the Delinea Platform URL and
+  the Secret Server URL override are probably blank. If the server connects
+  but its tools say the Client ID or Client secret is blank, that setting is
+  missing. Either way, tell the user to fill it in under `/plugin` → Delinea
+  → configure.
 - `uvx` is set but `uvx_on_path=no`: ask the user whether to make it
   available to Claude Code, then run only the `link` command in step 3.
 - `uvx` is empty: go to step 2.
-- `methods` is empty: the machine has no supported package manager, no curl
-  or wget, and no Python. Tell the user, and point them to
+- `methods` is empty: the machine has no supported package manager and no
+  Python. Tell the user, and point them to
   <https://docs.astral.sh/uv/getting-started/installation/>.
 
 ## 2. Ask once
@@ -48,7 +53,6 @@ Describe each option in one line so the user knows what it changes:
 | `scoop`    | Installs uv with Scoop                                                                                                                            |
 | `pipx`     | Installs uv from PyPI with pipx                                                                                                                   |
 | `pip-venv` | Installs uv from PyPI into a private folder (`~/.local/share/delinea-uv`) and links it into `~/.local/bin`. No admin rights or other tools needed |
-| `official` | Downloads uv's official installer from astral.sh and runs it; it installs to `~/.local/bin` and adds that folder to your shell profile            |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -74,7 +78,7 @@ add the folder to the user PATH instead.
 ## 4. Download the server
 
 ```bash
-sh "${CLAUDE_PLUGIN_ROOT}/scripts/setup-uv.sh" prewarm delinea-mcp==3.0.0
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/setup-uv.sh" prewarm delinea-mcp==3.1.0
 ```
 
 This downloads the server package and, if needed, Python 3.13, so network
@@ -99,13 +103,14 @@ install: the user can re-enter them with `/plugin` → Delinea → configure.
 
 <!-- markdownlint-disable MD013 -->
 
-| Method             | macOS / Linux                                      | Windows                                                                               |
-| ------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Package manager    | `brew install uv`                                  | `winget install --id=astral-sh.uv -e` or `scoop install main/uv`                      |
-| Python package     | `pipx install uv`                                  | `pipx install uv`                                                                     |
-| Official installer | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+| Method          | macOS / Linux     | Windows                                                          |
+| --------------- | ----------------- | ---------------------------------------------------------------- |
+| Package manager | `brew install uv` | `winget install --id=astral-sh.uv -e` or `scoop install main/uv` |
+| Python package  | `pipx install uv` | `pipx install uv`                                                |
 
 <!-- markdownlint-enable MD013 -->
+
+Other platforms and methods: <https://docs.astral.sh/uv/getting-started/installation/>.
 
 ## No uv: install the package directly
 
@@ -117,7 +122,7 @@ disable it in `/mcp`.
 
    ```bash
    python3 -I -m venv ~/.delinea-mcp
-   ~/.delinea-mcp/bin/pip install delinea-mcp==3.0.0
+   ~/.delinea-mcp/bin/pip install delinea-mcp==3.1.0
    ```
 
 2. Register the server. **The user runs this themselves**, because it

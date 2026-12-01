@@ -313,17 +313,19 @@ def test_manifest_secret_server_url_is_an_optional_override():
     assert settings["delinea_base_url"]["title"].startswith("Optional:")
 
 
-def test_manifest_tool_preset_picker_maps_to_presets():
+def test_manifest_tool_preset_is_free_text_naming_the_presets():
     manifest = _manifest()
     picker = manifest["userConfig"]["tool_preset"]
-    assert picker["default"] in picker["options"]
-    assert [server._tool_preset(o) for o in picker["options"]] == [
+    assert picker["default"] == "all"
+    assert [server._tool_preset(v) for v in ("read-only", "all", "custom")] == [
         "read-only",
         "all",
         "custom",
     ]
+    for value in ("read-only", "all", "custom"):
+        assert value in picker["description"]
     env = manifest["mcpServers"]["delinea"]["env"]
-    assert env["DELINEA_TOOL_PRESET"] == "${user_config.tool_preset}"
+    assert env["CLAUDE_PLUGIN_OPTION_TOOL_PRESET"] == "${user_config.tool_preset}"
 
 
 def test_plugin_pins_the_package_version():

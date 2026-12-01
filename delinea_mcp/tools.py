@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from delinea_mcp.annotations import tool_metadata
 from delinea_mcp.api import field_path, redact, target_id_conflict
 
-from . import constants
+from . import config, constants
 from .session import SessionManager
 from .tool_guard import guard_tool
 
@@ -60,7 +60,7 @@ def _cfg_or_env(key: str) -> str | None:
             cfg_val = None
     if cfg_val is not None:
         return cfg_val
-    return os.getenv(key)
+    return config.getenv(key)
 
 
 def _api_base_url() -> str:
@@ -1219,7 +1219,7 @@ def _reveal_mode() -> str:
     """
     raw = _CFG.get("secret_reveal_mode")
     if raw is None:
-        raw = os.getenv("DELINEA_SECRET_REVEAL_MODE", "disabled")
+        raw = config.getenv("DELINEA_SECRET_REVEAL_MODE", "disabled")
     mode = str(raw).strip().lower()
     mode = _REVEAL_ALIASES.get(mode, mode)
     return mode if mode in _REVEAL_MODES else "disabled"

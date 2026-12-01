@@ -45,6 +45,7 @@ from delinea_mcp.api import (
     sensitive_values,
     target_id_conflict,
 )
+from delinea_mcp.config import getenv
 from delinea_mcp.tool_guard import guard_tool
 
 logger = logging.getLogger(__name__)
@@ -86,10 +87,10 @@ def _raw_json(response: requests.Response) -> dict:
 
 
 # Bare host; a pasted URL (https://tenant.delinea.app/) is accepted.
-platform_hostname = platform_host(os.getenv("PLATFORM_HOSTNAME")) or None
-platform_service_account = os.getenv("PLATFORM_SERVICE_ACCOUNT")
-platform_service_password = os.getenv("PLATFORM_SERVICE_PASSWORD")
-platform_tenant_id = os.getenv("PLATFORM_TENANT_ID")
+platform_hostname = platform_host(getenv("PLATFORM_HOSTNAME")) or None
+platform_service_account = getenv("PLATFORM_SERVICE_ACCOUNT")
+platform_service_password = getenv("PLATFORM_SERVICE_PASSWORD")
+platform_tenant_id = getenv("PLATFORM_TENANT_ID")
 
 # Default request timeout for all Platform API calls.  Override per-process
 # with the ``PLATFORM_TIMEOUT`` environment variable.  Without this the
