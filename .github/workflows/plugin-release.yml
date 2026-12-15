@@ -1,0 +1,52 @@
+---
+# Moves `release/current`, the branch the Claude plugin directory tracks, to
+# main when the plugin's uv.lock changes there.
+#
+# The plugin pins a delinea-mcp that's already on PyPI: uv.lock records its
+# wheel hashes, which exist only after publish-pypi.yml uploads it. So after
+# a package release, a follow-up PR bumps the pin:
+#
+#   plugins/delinea/pyproject.toml   version and delinea-mcp==<version>
+#   plugins/delinea/.claude-plugin/plugin.json   version
+#   uv lock --no-config --directory plugins/delinea
+#
+# Merging it runs this workflow. A plain (non-force) push refuses to move the
+# branch anywhere but forward.
+name: plugin-release
+on:
+  push:
+    branches: [main]
+    paths: [plugins/delinea/uv.lock]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  update-release-branch:
+    name: update-release-branch
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4.2.0
+      - name: check-plugin-pin
+        run: |
+          read -r version pinned < <(uv run --no-project python -c "import tomllib; p = tomllib.load(open('plugins/delinea/pyproject.toml','rb'))['project']; print(p['version'], p['dependencies'][0])")
+          plugin=$(jq -r .version plugins/delinea/.claude-plugin/plugin.json)
+          echo "plugin=$plugin version=$version pinned=$pinned"
+          test "$plugin" = "$version"
+          test "$pinned" = "delinea-mcp==$version"
+          # Pre-release versions stay off the directory.
+          test "$(uv run scripts/version_is_stable.py "$version")" = true
+          # Skills and docs quote the pinned version too.
+          if grep -rhoE 'delinea-mcp==[0-9][^ `"]*' plugins/delinea docs \
+            | grep -v "delinea-mcp==$version\$"; then
+            echo "Stale delinea-mcp version pins above"; exit 1
+          fi
+          # Fails unless the pin is on PyPI and uv.lock matches it.
+          uv lock --locked --no-config --directory plugins/delinea
+      - run: git push origin "${GITHUB_SHA}:refs/heads/release/current"

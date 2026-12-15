@@ -328,20 +328,39 @@ def test_manifest_tool_preset_is_free_text_naming_the_presets():
     assert env["CLAUDE_PLUGIN_OPTION_TOOL_PRESET"] == "${user_config.tool_preset}"
 
 
-def test_plugin_pins_the_package_version():
-    """pyproject, the plugin version and the uvx pin move together."""
+def test_plugin_pins_a_released_package_version():
+    """The plugin version, its pin and uv.lock move together.
+
+    The pin trails pyproject.toml: uv.lock needs the version on PyPI, so it
+    is bumped after each release (see .github/workflows/plugin-release.yml).
+    """
     import pathlib
     import tomllib
 
+    from packaging.version import Version
+
     root = pathlib.Path(__file__).resolve().parent.parent
-    version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+    package = tomllib.loads((root / "pyproject.toml").read_text())["project"]
     plugin = json.loads(
         (root / "plugins/delinea/.claude-plugin/plugin.json").read_text()
     )
+    plugin_project = tomllib.loads(
+        (root / "plugins/delinea/pyproject.toml").read_text()
+    )
+    version = plugin_project["project"]["version"]
     assert plugin["version"] == version
-    args = plugin["mcpServers"]["delinea"]["args"]
-    assert f"delinea-mcp=={version}" in args
-    # Same scan as publish-pypi.yml, which stops the release on a stale pin.
+    assert Version(version) <= Version(package["version"])
+    assert plugin_project["project"]["dependencies"] == [f"delinea-mcp=={version}"]
+    # The plugin directory refuses these in a `uv run` project.
+    assert set(plugin_project) == {"project"}
+    assert "dynamic" not in plugin_project["project"]
+    lock = tomllib.loads((root / "plugins/delinea/uv.lock").read_text())
+    locked = {p["name"]: p for p in lock["package"]}
+    assert locked["delinea-mcp"]["version"] == version
+    for name, pkg in locked.items():
+        if name != plugin_project["project"]["name"]:
+            assert pkg.get("wheels"), f"{name} has no wheel in uv.lock"
+    # Same scan as plugin-release.yml, which stops the release on a stale pin.
     import re
 
     stale = {
