@@ -18,6 +18,14 @@ old_re=$(printf '%s' "${old}" | sed 's/\./\\./g')
     echo "plugin already pins ${new}"
     exit 0
 }
+# Never move backwards: a manual run from an older tag, or an older release's
+# job finishing late, would otherwise downgrade main. PEP 440 order (rc < final).
+if uv run --quiet --no-project --with packaging python -c \
+    'import sys; from packaging.version import Version as V; sys.exit(V(sys.argv[1]) > V(sys.argv[2]))' \
+    "${new}" "${old}"; then
+    echo "plugin already pins ${old}, newer than ${new}; nothing to do"
+    exit 0
+fi
 
 # jq can't edit in place: write a temp file, then replace.
 jq --arg v "${new}" '.version = $v' plugins/delinea/.claude-plugin/plugin.json >plugin.json.tmp
