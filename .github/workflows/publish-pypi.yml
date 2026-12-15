@@ -42,8 +42,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4.2.0
       - name: check-tag-matches-version
-        # The plugin pins a published delinea-mcp separately: after this
-        # release is on PyPI, bump it in plugins/delinea (see plugin-release.yml).
+        # The plugin pins a published delinea-mcp separately: the bump-plugin
+        # job opens a PR for it once this release is on PyPI.
         if: github.event_name == 'release'
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -75,3 +75,49 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
         with:
           repository-url: ${{ (github.event_name == 'release' || inputs.repository == 'pypi') && 'https://upload.pypi.org/legacy/' || 'https://test.pypi.org/legacy/' }}
+  bump-plugin:
+    # Phase 2 of a release: once PyPI serves this version, open a PR that
+    # points the plugin at it (scripts/bump-plugin-pin.sh). Merging that PR
+    # runs plugin-release.yml, which moves release/current. Stable PyPI
+    # releases only. Needs "Allow GitHub Actions to create and approve pull
+    # requests" in the repository settings.
+    name: bump-plugin
+    needs: publish
+    if: (github.event_name == 'release' && !github.event.release.prerelease) || inputs.repository == 'pypi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+      - uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4.2.0
+      - name: bump-and-open-pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(git show "${GITHUB_SHA}:pyproject.toml" | uv run --no-project python -c "import sys, tomllib; print(tomllib.loads(sys.stdin.read())['project']['version'])")
+          if [ "$(uv run scripts/version_is_stable.py "$version")" != true ]; then
+            echo "$version is a pre-release; the plugin stays put"; exit 0
+          fi
+          # PyPI's index can lag the upload by a few minutes.
+          for attempt in $(seq 1 20); do
+            if UV_NO_CACHE=1 scripts/bump-plugin-pin.sh "$version"; then break; fi
+            [ "$attempt" -lt 20 ] || exit 1
+            git checkout -- plugins docs
+            sleep 30
+          done
+          if git diff --quiet; then
+            echo "plugin already pins $version"; exit 0
+          fi
+          branch="chore/plugin-delinea-mcp-$version"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -qam "chore(plugin): pin delinea-mcp==$version"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore(plugin): pin delinea-mcp==$version" \
+            --body "Points the Claude Code plugin at delinea-mcp $version, now on PyPI: plugin version, pins and \`plugins/delinea/uv.lock\`, from \`scripts/bump-plugin-pin.sh\`. Merging moves \`release/current\` (plugin-release.yml). Close and reopen this PR to run the checks."

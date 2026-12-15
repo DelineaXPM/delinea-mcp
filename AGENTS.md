@@ -125,9 +125,10 @@ and `uv.lock` (which pin `delinea-mcp==<version>`; the Claude plugin directory
 refuses `uvx` with a version alone) and maps `userConfig` values to env vars;
 `skills/` holds the no-secret-visibility and building-reports skills. The pin
 trails the package: `uv.lock` needs the version on PyPI, so after
-`publish-pypi.yml` publishes a release, a follow-up PR bumps the plugin
-`version`, the version and pin in `plugins/delinea/pyproject.toml`, and runs
-`uv lock --no-config --directory plugins/delinea`. The Claude plugin directory
+`publish-pypi.yml` publishes a stable release, its `bump-plugin` job runs
+`scripts/bump-plugin-pin.sh <version>` (plugin `version`, pins, `uv.lock`) and
+opens a PR; close and reopen that PR to run its checks. The script also works
+by hand. The Claude plugin directory
 tracks the `release/current` branch, which `plugin-release.yml` moves to
 `main` when that lock change merges; never push to `release/current` by hand. Run
 `claude plugin validate ./plugins/delinea` with Claude Code 2.1.271 or later. Settings

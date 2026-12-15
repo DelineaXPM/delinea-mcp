@@ -11,9 +11,10 @@
   newer, which `/delinea:setup` has uv download once when it's missing.
 - `setup-uv.sh` checks for `uv` instead of `uvx`, and `prewarm` takes no
   arguments.
-- The plugin's pinned `delinea-mcp` now trails each package release: a
-  follow-up change bumps the pin and `uv.lock` once the version is on PyPI,
-  and `release/current` moves when that change reaches `main`.
+- The plugin's pinned `delinea-mcp` now trails each package release: once a
+  stable version is on PyPI, `publish-pypi.yml` opens a PR that bumps the pin
+  and `uv.lock` (`scripts/bump-plugin-pin.sh`), and `release/current` moves
+  when that PR reaches `main`.
 
 ## v3.1.0 — plugin directory compliance
 

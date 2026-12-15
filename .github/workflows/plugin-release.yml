@@ -4,13 +4,8 @@
 #
 # The plugin pins a delinea-mcp that's already on PyPI: uv.lock records its
 # wheel hashes, which exist only after publish-pypi.yml uploads it. So after
-# a package release, a follow-up PR bumps the pin:
-#
-#   plugins/delinea/pyproject.toml   version and delinea-mcp==<version>
-#   plugins/delinea/.claude-plugin/plugin.json   version
-#   uv lock --no-config --directory plugins/delinea
-#
-# Merging it runs this workflow. A plain (non-force) push refuses to move the
+# a stable release, publish-pypi.yml's bump-plugin job opens a PR that runs
+# scripts/bump-plugin-pin.sh <version>. Merging it runs this workflow. A plain (non-force) push refuses to move the
 # branch anywhere but forward.
 name: plugin-release
 on:
