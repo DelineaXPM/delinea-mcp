@@ -120,9 +120,12 @@ modules under their old names in `sys.modules`, so `import server` and
 `monkeypatch.setattr(server, ...)` address the real modules.
 
 **Claude Code plugin**: `plugins/delinea/` - `.claude-plugin/plugin.json`
-launches `uvx delinea-mcp==<version>` and maps `userConfig` values to env vars;
+runs `server.py` with `uv run --frozen` from the plugin's own `pyproject.toml`
+and `uv.lock` (which pin `delinea-mcp==<version>`; the Claude plugin directory
+refuses `uvx` with a version alone) and maps `userConfig` values to env vars;
 `skills/` holds the no-secret-visibility and building-reports skills. Bump the
-plugin `version` and the pinned `uvx` version together with `pyproject.toml` on
+plugin `version` and the `plugins/delinea/pyproject.toml` pin (then
+`uv lock --no-config --directory plugins/delinea`) together with `pyproject.toml` on
 every release. The Claude plugin directory tracks the `release/current`
 branch, which `publish-pypi.yml` moves to the release commit only after PyPI
 publishes it; never push to `release/current` by hand. Run
@@ -306,7 +309,10 @@ anything that fails, and update the rules below if the pages added any.
   through `reveal_secret_field` (elicitation-gated via `Resolve`/`Elicit`).
 - List/search tools must page (`_paged`) and bound output, and errors carry
   detail (no bare "Bad Request").
-- Plugin: keep the `uvx delinea-mcp==<version>` pin exact and equal to the
+- Plugin: keep the `delinea-mcp==<version>` pin in `plugins/delinea/pyproject.toml`
+  exact, `uv.lock` current, the manifest's `uv run` arguments in the
+  directory's required order, and no `[build-system]`, `[tool]`,
+  `.python-version` or `.venv` in `plugins/delinea/`. Keep the pin equal to the
   package version, and only point it at a version already on PyPI; keep
   the README's privacy policy section and its list of everything the
   plugin runs, sends or fetches current; everything the plugin runs stays

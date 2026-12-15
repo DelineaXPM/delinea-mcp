@@ -96,12 +96,28 @@ def test_manifest_sets_plugin_mode_and_ignores_uv_project_config():
     with open(path) as fh:
         server_cfg = json.load(fh)["mcpServers"]["delinea"]
     assert "DELINEA_MCP_PLUGIN" not in server_cfg["env"]
-    assert server_cfg["args"][0] == "--no-config"
-    pin = next(
-        i for i, a in enumerate(server_cfg["args"]) if a.startswith("delinea-mcp==")
-    )
-    # After the package spec so uvx hands it to the server, not to itself.
-    assert server_cfg["args"].index("--plugin") > pin
+    # The plugin directory's required `uv run` form, options in this order.
+    # --no-config keeps a project's uv.toml / [tool.uv] from changing the index.
+    root = "${CLAUDE_PLUGIN_ROOT}"
+    assert server_cfg["command"] == "uv"
+    assert server_cfg["args"] == [
+        "run",
+        "--directory",
+        root,
+        "--project",
+        root,
+        "--frozen",
+        "--isolated",
+        "--no-dev",
+        "--no-build",
+        "--no-config",
+        "--no-python-downloads",
+        f"{root}/server.py",
+    ]
+    # server.py adds --plugin, which delinea_mcp reads from sys.argv.
+    launcher = os.path.join(ROOT, "plugins", "delinea", "server.py")
+    with open(launcher) as fh:
+        assert 'sys.argv.append("--plugin")' in fh.read()
 
 
 def _manifest():

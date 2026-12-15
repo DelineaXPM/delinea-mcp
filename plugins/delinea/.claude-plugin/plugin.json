@@ -86,13 +86,20 @@
   },
   "mcpServers": {
     "delinea": {
-      "command": "uvx",
+      "command": "uv",
       "args": [
+        "run",
+        "--directory",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "--project",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "--frozen",
+        "--isolated",
+        "--no-dev",
+        "--no-build",
         "--no-config",
-        "--python",
-        "3.13",
-        "delinea-mcp==3.1.0",
-        "--plugin"
+        "--no-python-downloads",
+        "${CLAUDE_PLUGIN_ROOT}/server.py"
       ],
       "env": {
         "CLAUDE_PLUGIN_OPTION_DELINEA_BASE_URL": "${user_config.delinea_base_url}",

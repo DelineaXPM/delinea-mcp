@@ -1,7 +1,7 @@
 #!/bin/sh
 # Delinea plugin setup helper: finds, installs and prepares uv, which starts
-# the Delinea MCP server (`uvx delinea-mcp==<version>`) and provides its
-# Python.
+# the Delinea MCP server (`uv run` from the plugin's uv.lock) and provides
+# its Python.
 #
 # Claude runs this only from the /delinea:setup skill, and runs `install`
 # only after the user has chosen a method and approved it. Nothing here uses
@@ -11,11 +11,10 @@
 #                                     methods this machine supports (read-only)
 #   setup-uv.sh install <method>      Install uv with one method:
 #                                     brew | winget | scoop | pipx | pip-venv
-#   setup-uv.sh link                  If uvx exists but isn't on PATH, link it
+#   setup-uv.sh link                  If uv exists but isn't on PATH, link it
 #                                     into a user-writable folder that is
-#   setup-uv.sh prewarm <spec> [wheel]
-#                                     Download the server and Python ahead of
-#                                     time, e.g. `prewarm delinea-mcp==3.1.0`
+#   setup-uv.sh prewarm               Download the server, its locked packages
+#                                     and Python ahead of time
 
 # Status lines echo $(...) output on purpose; a failing probe just prints
 # an empty value, which the caller reads as "not found".
@@ -35,18 +34,18 @@ os_name() {
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# Print the first uvx found on PATH or in a known install location.
-find_uvx() {
-    if have uvx; then
-        command -v uvx
+# Print the first uv found on PATH or in a known install location.
+find_uv() {
+    if have uv; then
+        command -v uv
         return 0
     fi
     for candidate in \
-        "${HOME}/.local/bin/uvx" "${HOME}/.local/bin/uvx.exe" \
-        "${HOME}/.cargo/bin/uvx" "${HOME}/.cargo/bin/uvx.exe" \
-        "${VENV_DIR}/bin/uvx" "${VENV_DIR}/Scripts/uvx.exe" \
-        /opt/homebrew/bin/uvx /usr/local/bin/uvx \
-        "${HOME}/scoop/shims/uvx.exe"; do
+        "${HOME}/.local/bin/uv" "${HOME}/.local/bin/uv.exe" \
+        "${HOME}/.cargo/bin/uv" "${HOME}/.cargo/bin/uv.exe" \
+        "${VENV_DIR}/bin/uv" "${VENV_DIR}/Scripts/uv.exe" \
+        /opt/homebrew/bin/uv /usr/local/bin/uv \
+        "${HOME}/scoop/shims/uv.exe"; do
         if [ -x "${candidate}" ]; then
             echo "${candidate}"
             return 0
@@ -85,25 +84,25 @@ available_methods() {
 
 cmd_check() {
     echo "os=$(os_name)"
-    if have uvx; then
-        echo "uvx=$(command -v uvx)"
-        echo "uvx_on_path=yes"
-        echo "uv_version=$(uvx --version 2>/dev/null | head -n 1)"
-    elif found=$(find_uvx); then
-        echo "uvx=${found}"
-        echo "uvx_on_path=no"
+    if have uv; then
+        echo "uv=$(command -v uv)"
+        echo "uv_on_path=yes"
+        echo "uv_version=$(uv --version 2>/dev/null | head -n 1)"
+    elif found=$(find_uv); then
+        echo "uv=${found}"
+        echo "uv_on_path=no"
         echo "uv_version=$("${found}" --version 2>/dev/null | head -n 1)"
     else
-        echo "uvx="
-        echo "uvx_on_path=no"
+        echo "uv="
+        echo "uv_on_path=no"
     fi
     methods=$(available_methods)
     echo "methods=${methods}"
-    # What to do next: nothing, link the existing uvx, or install with the
+    # What to do next: nothing, link the existing uv, or install with the
     # first available method.
-    if have uvx; then
+    if have uv; then
         echo "recommended=none"
-    elif find_uvx >/dev/null; then
+    elif find_uv >/dev/null; then
         echo "recommended=link"
     else
         echo "recommended=${methods%% *}"
@@ -154,24 +153,24 @@ cmd_install() {
     esac
     status=$?
     [ "${status}" -ne 0 ] && return "${status}"
-    found=$(find_uvx) || {
-        echo "The installer finished but uvx wasn't found." >&2
+    found=$(find_uv) || {
+        echo "The installer finished but uv wasn't found." >&2
         return 1
     }
-    echo "installed uvx=${found} ($("${found}" --version 2>/dev/null | head -n 1))"
+    echo "installed uv=${found} ($("${found}" --version 2>/dev/null | head -n 1))"
 }
 
 cmd_link() {
-    if have uvx; then
-        echo "uvx is already on PATH: $(command -v uvx)"
+    if have uv; then
+        echo "uv is already on PATH: $(command -v uv)"
         return 0
     fi
-    found=$(find_uvx) || {
-        echo "uvx isn't installed; run 'install' first." >&2
+    found=$(find_uv) || {
+        echo "uv isn't installed; run 'install' first." >&2
         return 1
     }
     if [ "$(os_name)" = windows ]; then
-        echo "uvx is at ${found} but not on PATH. Add $(dirname "${found}") to your user PATH in Windows settings, then restart Claude Code." >&2
+        echo "uv is at ${found} but not on PATH. Add $(dirname "${found}") to your user PATH in Windows settings, then restart Claude Code." >&2
         return 3
     fi
     src_dir=$(dirname "${found}")
@@ -198,29 +197,22 @@ cmd_link() {
 }
 
 cmd_prewarm() {
-    spec=${1-}
-    wheel=${2-}
-    [ -n "${spec}" ] || {
-        echo "usage: setup-uv.sh prewarm <spec> [wheel]" >&2
-        return 2
-    }
-    uvx_bin=$(find_uvx) || {
-        echo "uvx isn't installed; run 'install' first." >&2
+    uv_bin=$(find_uv) || {
+        echo "uv isn't installed; run 'install' first." >&2
         return 1
     }
-    # --no-config: ignore uv.toml / [tool.uv] in the user's project, which
-    # could otherwise point the download at a different package index (the
-    # manifest launches the server with the same flag).
-    if [ -n "${wheel}" ]; then
-        "${uvx_bin}" --quiet --no-config --python 3.13 --from "${wheel}" delinea-mcp --help >/dev/null
-    else
-        "${uvx_bin}" --quiet --no-config --python 3.13 "${spec}" --help >/dev/null
-    fi
+    root=$(cd "$(dirname "$0")/.." && pwd) || return 1
+    # The manifest's launch from the plugin's uv.lock, but allowed to download
+    # Python: the manifest passes --no-python-downloads, so a Python 3.13+
+    # must already be installed when Claude Code starts the server.
+    "${uv_bin}" run --quiet --directory "${root}" --project "${root}" \
+        --frozen --isolated --no-dev --no-build --no-config \
+        "${root}/server.py" --help >/dev/null
     status=$?
     if [ "${status}" -eq 0 ]; then
-        echo "prewarmed ${spec}: the server and its Python are downloaded"
+        echo "prewarmed: the server, its locked packages and Python are downloaded"
     else
-        echo "Couldn't download ${spec}. Behind a proxy, set HTTPS_PROXY; with TLS inspection, set UV_NATIVE_TLS=1; if Python downloads are blocked, install Python 3.13." >&2
+        echo "Couldn't download the server. Behind a proxy, set HTTPS_PROXY; with TLS inspection, set UV_NATIVE_TLS=1; if Python downloads are blocked, install Python 3.13." >&2
     fi
     return "${status}"
 }
@@ -237,7 +229,7 @@ prewarm)
     cmd_prewarm "$@"
     ;;
 *)
-    echo "usage: setup-uv.sh check | install <method> | link | prewarm <spec> [wheel]" >&2
+    echo "usage: setup-uv.sh check | install <method> | link | prewarm" >&2
     exit 2
     ;;
 esac

@@ -8,8 +8,9 @@ manage folders, users, groups, roles and access requests.
 ## What's included
 
 - **The Delinea MCP server** ([`delinea-mcp`](https://pypi.org/project/delinea-mcp/)
-  on PyPI), started on your machine with
-  `uvx --no-config --python 3.13 delinea-mcp==3.1.0 --plugin`.
+  on PyPI), started on your machine with `uv run --frozen` from the plugin's
+  committed `uv.lock`, which pins `delinea-mcp==3.1.0` and every package it
+  installs to a reviewed wheel.
 - **no-secret-visibility skill**: teaches Claude to hand credentials straight
   to the programs that need them, and to reveal a password only after you
   approve it in your client.
@@ -29,8 +30,8 @@ manage folders, users, groups, roles and access requests.
 | Requirement                                                   | Why                                                                                                                           | How you get it                                                                                                                                                                                                 |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code 2.1.271 or later                                  | The MCP server runs on your machine. Claude chat on the web and mobile doesn't load local servers; the skills load everywhere | [Install Claude Code](https://code.claude.com/docs/en/setup)                                                                                                                                                   |
-| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Provides `uvx`, which starts the server                                                                                       | Run `/delinea:setup`, or install it yourself: `brew install uv`, `winget install --id=astral-sh.uv -e`, `pipx install uv`, or see [uv's install docs](https://docs.astral.sh/uv/getting-started/installation/) |
-| Python 3.13                                                   | The server's runtime                                                                                                          | If Python 3.13 isn't installed, uv downloads it from GitHub (`astral-sh/python-build-standalone`). Where downloads are blocked, install Python 3.13 yourself and uv uses it                                    |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Starts the server from `uv.lock`                                                                                              | Run `/delinea:setup`, or install it yourself: `brew install uv`, `winget install --id=astral-sh.uv -e`, `pipx install uv`, or see [uv's install docs](https://docs.astral.sh/uv/getting-started/installation/) |
+| Python 3.13                                                   | The server's runtime                                                                                                          | The server doesn't download Python when it starts. `/delinea:setup` has uv download it from GitHub (`astral-sh/python-build-standalone`) once; or install Python 3.13 yourself                                 |
 | Network access to PyPI                                        | First start of each version downloads `delinea-mcp`                                                                           | Allow `pypi.org` and `files.pythonhosted.org`. Behind a TLS-inspecting proxy, set `UV_NATIVE_TLS=1`                                                                                                            |
 | A Delinea Platform tenant and service account                 | Signing in. The plugin finds your Secret Server from the Platform                                                             | A `<tenant>.delinea.app` tenant and a service account with only the permissions you want Claude to have                                                                                                        |
 | Or: a standalone Secret Server account                        | Only for a Secret Server that isn't on the Delinea Platform (Cloud or on-premises)                                            | A dedicated **Application Account**. Secret Server 12.1+ blocks password sign-in for regular users by default                                                                                                  |
@@ -117,9 +118,10 @@ reports (or the Secret Server URL you set instead), using the credentials
 you provide.
 It sends no data to Delinea or any other third party, and it collects no
 telemetry. Tool results that you or Claude request are shown to Claude and
-become part of your conversation. To start the server, `uvx` downloads
-`delinea-mcp` from PyPI the first time each version runs. If Python 3.13
-isn't installed, `uvx` also downloads it from GitHub. Credential handoff
+become part of your conversation. To start the server, `uv` downloads
+the packages pinned in the plugin's `uv.lock` from PyPI the first time each
+version runs. If Python 3.13 isn't installed, `/delinea:setup` has `uv`
+download it from GitHub. Credential handoff
 files are written to a private temporary folder and are deleted when
 they're used, after 15 minutes, or when the server shuts down. `/delinea:setup` installs nothing until you approve
 it, and then contacts only your chosen package source (Homebrew, WinGet,

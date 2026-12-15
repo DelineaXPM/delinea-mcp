@@ -1,14 +1,14 @@
 ---
 name: setup
-description: Install and verify what the Delinea plugin needs to start its MCP server in Claude Code, which is uv (it also provides Python). Use when the Delinea MCP server fails to start or connect, when uv or uvx is missing or not on PATH, or when the user asks to set up or repair the Delinea plugin.
+description: Install and verify what the Delinea plugin needs to start its MCP server in Claude Code, which is uv (it also provides Python). Use when the Delinea MCP server fails to start or connect, when uv is missing or not on PATH, or when the user asks to set up or repair the Delinea plugin.
 ---
 
 # Set up the Delinea plugin
 
-The plugin starts the Delinea MCP server with
-`uvx --no-config --python 3.13 delinea-mcp==3.1.0 --plugin`. That needs one
-tool: **uv**, which provides `uvx` and downloads the Python version the
-server runs on. Nothing else is required.
+The plugin starts the Delinea MCP server with `uv run --frozen` from the
+plugin's committed `uv.lock`, which pins `delinea-mcp==3.1.0` and every package
+it needs. That needs **uv** and Python 3.13 or newer. The launch doesn't
+download Python, so step 4 has uv fetch it once if it's missing.
 
 All the work is done by the plugin's helper script,
 `${CLAUDE_PLUGIN_ROOT}/scripts/setup-uv.sh`. It never uses `sudo`. Ask the
@@ -21,20 +21,20 @@ remaining steps without asking again.
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/setup-uv.sh" check
 ```
 
-It prints `uvx=`, `uvx_on_path=`, `uv_version=`, `methods=` (the install
+It prints `uv=`, `uv_on_path=`, `uv_version=`, `methods=` (the install
 methods this machine supports, most recommended first) and `recommended=`:
 `none` when uv is ready, `link` when it's installed but not on PATH, otherwise
 the install method to offer first.
 
-- `uvx_on_path=yes`: uv is fine. Skip to [step 4](#4-download-the-server).
+- `uv_on_path=yes`: uv is fine. Skip to [step 4](#4-download-the-server).
   If `/mcp` still shows delinea as failed, both the Delinea Platform URL and
   the Secret Server URL override are probably blank. If the server connects
   but its tools say the Client ID or Client secret is blank, that setting is
   missing. Either way, tell the user to fill it in under `/plugin` → Delinea
   → configure.
-- `uvx` is set but `uvx_on_path=no`: ask the user whether to make it
+- `uv` is set but `uv_on_path=no`: ask the user whether to make it
   available to Claude Code, then run only the `link` command in step 3.
-- `uvx` is empty: go to step 2.
+- `uv` is empty: go to step 2.
 - `methods` is empty: the machine has no supported package manager and no
   Python. Tell the user, and point them to
   <https://docs.astral.sh/uv/getting-started/installation/>.
@@ -70,7 +70,7 @@ sh "${CLAUDE_PLUGIN_ROOT}/scripts/setup-uv.sh" install <method>
 sh "${CLAUDE_PLUGIN_ROOT}/scripts/setup-uv.sh" link
 ```
 
-`link` puts `uvx` into a folder that's already on PATH, when one is
+`link` puts `uv` into a folder that's already on PATH, when one is
 writable, so Claude Code can start the server without a restart. If it
 exits with code 3, no such folder exists: tell the user to quit Claude Code
 and start it again from a new terminal. On Windows, `link` explains how to
@@ -79,11 +79,12 @@ add the folder to the user PATH instead.
 ## 4. Download the server
 
 ```bash
-sh "${CLAUDE_PLUGIN_ROOT}/scripts/setup-uv.sh" prewarm delinea-mcp==3.1.0
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/setup-uv.sh" prewarm
 ```
 
-This downloads the server package and, if needed, Python 3.13, so network
-problems show up now. If it fails:
+This downloads the locked packages and, if needed, Python, so network
+problems show up now and the server can start without downloading Python.
+If it fails:
 
 - **Proxy or TLS errors on a corporate network**: uv honors `HTTPS_PROXY`,
   and `UV_NATIVE_TLS=1` makes it trust the operating system's certificate

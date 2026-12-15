@@ -329,7 +329,7 @@ def test_manifest_tool_preset_is_free_text_naming_the_presets():
 
 
 def test_plugin_pins_the_package_version():
-    """pyproject, the plugin version and the uvx pin move together."""
+    """pyproject, the plugin version and its uv.lock pin move together."""
     import pathlib
     import tomllib
 
@@ -339,8 +339,19 @@ def test_plugin_pins_the_package_version():
         (root / "plugins/delinea/.claude-plugin/plugin.json").read_text()
     )
     assert plugin["version"] == version
-    args = plugin["mcpServers"]["delinea"]["args"]
-    assert f"delinea-mcp=={version}" in args
+    plugin_project = tomllib.loads(
+        (root / "plugins/delinea/pyproject.toml").read_text()
+    )
+    assert plugin_project["project"]["dependencies"] == [f"delinea-mcp=={version}"]
+    # The plugin directory refuses these in a `uv run` project.
+    assert set(plugin_project) == {"project"}
+    assert "dynamic" not in plugin_project["project"]
+    lock = tomllib.loads((root / "plugins/delinea/uv.lock").read_text())
+    locked = {p["name"]: p for p in lock["package"]}
+    assert locked["delinea-mcp"]["version"] == version
+    for name, pkg in locked.items():
+        if name != plugin_project["project"]["name"]:
+            assert pkg.get("wheels"), f"{name} has no wheel in uv.lock"
     # Same scan as publish-pypi.yml, which stops the release on a stale pin.
     import re
 

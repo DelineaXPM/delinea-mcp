@@ -45,15 +45,16 @@ jobs:
       - uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4.2.0
       - name: check-versions-match
         id: versions
-        # The plugin pins `uvx delinea-mcp==<version>`; a mismatch would ship
-        # a plugin that launches a different server than this release.
+        # The plugin pins delinea-mcp==<version> in plugins/delinea/pyproject.toml
+        # and uv.lock; a mismatch would ship a plugin that launches a different
+        # server than this release.
         env:
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           pkg=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           plugin=$(jq -r .version plugins/delinea/.claude-plugin/plugin.json)
-          pinned=$(jq -r '[.mcpServers.delinea.args[] | select(startswith("delinea-mcp=="))][0]' plugins/delinea/.claude-plugin/plugin.json)
+          pinned=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('plugins/delinea/pyproject.toml','rb'))['project']['dependencies'][0])")
           echo "pyproject=$pkg plugin=$plugin pinned=$pinned"
           test "$pkg" = "$plugin"
           test "$pinned" = "delinea-mcp==$pkg"

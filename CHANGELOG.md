@@ -1,5 +1,17 @@
 # Release Notes
 
+## Unreleased
+
+### Plugin
+
+- The plugin starts the server with `uv run --frozen` from its own committed
+  `uv.lock` instead of `uvx delinea-mcp==<version>`, so every package it
+  installs is pinned to a reviewed PyPI wheel, as the Claude plugin directory
+  requires. The launch no longer downloads Python: it needs Python 3.13 or
+  newer, which `/delinea:setup` has uv download once when it's missing.
+- `setup-uv.sh` checks for `uv` instead of `uvx`, and `prewarm` takes no
+  arguments.
+
 ## v3.1.0 — plugin directory compliance
 
 ### Plugin
