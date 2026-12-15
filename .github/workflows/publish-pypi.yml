@@ -38,36 +38,18 @@ jobs:
     name: build-distributions
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      stable: ${{ steps.versions.outputs.stable }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4.2.0
-      - name: check-versions-match
-        id: versions
-        # The plugin pins delinea-mcp==<version> in plugins/delinea/pyproject.toml
-        # and uv.lock; a mismatch would ship a plugin that launches a different
-        # server than this release.
+      - name: check-tag-matches-version
+        # The plugin pins a published delinea-mcp separately: after this
+        # release is on PyPI, bump it in plugins/delinea (see plugin-release.yml).
+        if: github.event_name == 'release'
         env:
-          EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           pkg=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
-          plugin=$(jq -r .version plugins/delinea/.claude-plugin/plugin.json)
-          pinned=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('plugins/delinea/pyproject.toml','rb'))['project']['dependencies'][0])")
-          echo "pyproject=$pkg plugin=$plugin pinned=$pinned"
-          test "$pkg" = "$plugin"
-          test "$pinned" = "delinea-mcp==$pkg"
-          # Skills and docs quote the pinned version too.
-          if grep -rhoE 'delinea-mcp==[0-9][^ `"]*' plugins/delinea docs \
-            | grep -v "delinea-mcp==$pkg\$"; then
-            echo "Stale delinea-mcp version pins above"; exit 1
-          fi
-          if [ "$EVENT_NAME" = "release" ]; then
-            test "$RELEASE_TAG" = "v$pkg"
-          fi
-          stable=$(uv run scripts/version_is_stable.py "$pkg")
-          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+          test "$RELEASE_TAG" = "v$pkg"
       - name: build
         run: uv build
       - name: smoke-test-wheel
@@ -93,20 +75,3 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
         with:
           repository-url: ${{ (github.event_name == 'release' || inputs.repository == 'pypi') && 'https://upload.pypi.org/legacy/' || 'https://test.pypi.org/legacy/' }}
-  update-release-branch:
-    # The Claude plugin directory tracks the `release/current` branch, so it
-    # only sees plugin versions whose pinned delinea-mcp is already on PyPI.
-    # Pre-release versions stay off it, including on manual runs. A plain
-    # (non-force) push refuses to move the branch anywhere but forward.
-    name: update-release-branch
-    needs: [build, publish]
-    if: needs.build.outputs.stable == 'true' && ((github.event_name == 'release' && !github.event.release.prerelease) || inputs.repository == 'pypi')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - run: git push origin "${GITHUB_SHA}:refs/heads/release/current"
