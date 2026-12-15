@@ -44,4 +44,10 @@ jobs:
           fi
           # Fails unless the pin is on PyPI and uv.lock matches it.
           uv lock --locked --no-config --directory plugins/delinea
+          # A stale bump PR merged after a newer one must not move the
+          # directory backwards. Same version is fine (a skill-only rerun).
+          published=$(git show origin/release/current:plugins/delinea/.claude-plugin/plugin.json | jq -r .version)
+          order=$(uv run --quiet scripts/version_order.py "$version" "$published")
+          echo "release/current=$published; $version is $order"
+          test "$order" != older
       - run: git push origin "${GITHUB_SHA}:refs/heads/release/current"

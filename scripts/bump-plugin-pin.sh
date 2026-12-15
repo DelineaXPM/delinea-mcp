@@ -14,18 +14,21 @@ new=${1:?usage: scripts/bump-plugin-pin.sh <version>}
 old=$(jq -r .version plugins/delinea/.claude-plugin/plugin.json)
 # Escape dots so sed matches 3.1.0 literally, not 3x1y0.
 old_re=$(printf '%s' "${old}" | sed 's/\./\\./g')
-[ "${old}" != "${new}" ] || {
-    echo "plugin already pins ${new}"
-    exit 0
-}
 # Never move backwards: a manual run from an older tag, or an older release's
 # job finishing late, would otherwise downgrade main. PEP 440 order (rc < final).
-if uv run --quiet --no-project --with packaging python -c \
-    'import sys; from packaging.version import Version as V; sys.exit(V(sys.argv[1]) > V(sys.argv[2]))' \
-    "${new}" "${old}"; then
+# A plain assignment, so set -e stops on an invalid version or a uv failure.
+order=$(uv run --quiet scripts/version_order.py "${new}" "${old}")
+case "${order}" in
+newer) ;;
+same)
+    echo "plugin already pins ${new}"
+    exit 0
+    ;;
+*)
     echo "plugin already pins ${old}, newer than ${new}; nothing to do"
     exit 0
-fi
+    ;;
+esac
 
 # jq can't edit in place: write a temp file, then replace.
 jq --arg v "${new}" '.version = $v' plugins/delinea/.claude-plugin/plugin.json >plugin.json.tmp
