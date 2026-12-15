@@ -23,14 +23,14 @@ old_re=$(printf '%s' "${old}" | sed 's/\./\\./g')
 jq --arg v "${new}" '.version = $v' plugins/delinea/.claude-plugin/plugin.json >plugin.json.tmp
 mv plugin.json.tmp plugins/delinea/.claude-plugin/plugin.json
 # The plugin project's own version; the dependency pin is caught below.
+# -i.bak works on both GNU and BSD sed; each backup is removed right after.
 sed -i.bak "s/^version = \"${old_re}\"\$/version = \"${new}\"/" plugins/delinea/pyproject.toml
+rm -f plugins/delinea/pyproject.toml.bak
 # Every quoted pin: pyproject dependency, README, skills, docs.
 grep -rlF "delinea-mcp==${old}" plugins/delinea docs | while read -r file; do
     sed -i.bak "s/delinea-mcp==${old_re}/delinea-mcp==${new}/g" "${file}"
+    rm -f "${file}.bak"
 done
-# -i.bak works on both GNU and BSD sed; drop the backups.
-find plugins/delinea docs -name '*.bak' -delete
-
 # Fails until PyPI serves the version (publish-pypi.yml retries).
 # --no-config: ignore uv.toml / [tool.uv] that could swap the index.
 # --upgrade-package: move delinea-mcp; others change only if it needs them to.

@@ -98,9 +98,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The checkout is a shallow main; a manual run from an older tag needs
+          # that commit fetched before reading its version.
+          git fetch --quiet --depth=1 origin "${GITHUB_SHA}"
           version=$(git show "${GITHUB_SHA}:pyproject.toml" | uv run --no-project python -c "import sys, tomllib; print(tomllib.loads(sys.stdin.read())['project']['version'])")
           if [ "$(uv run scripts/version_is_stable.py "$version")" != true ]; then
             echo "$version is a pre-release; the plugin stays put"; exit 0
+          fi
+          branch="chore/plugin-delinea-mcp-$version"
+          # Safe to rerun: stop if an earlier run already opened the PR.
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            echo "PR for $branch is already open"; exit 0
           fi
           # PyPI's index can lag the upload by a few minutes.
           for attempt in $(seq 1 20); do
@@ -112,12 +120,14 @@ jobs:
           if git diff --quiet; then
             echo "plugin already pins $version"; exit 0
           fi
-          branch="chore/plugin-delinea-mcp-$version"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
           git commit -qam "chore(plugin): pin delinea-mcp==$version"
-          git push origin "$branch"
+          # An earlier run may have pushed the branch and then failed to open the PR.
+          if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git push origin "$branch"
+          fi
           gh pr create --base main --head "$branch" \
             --title "chore(plugin): pin delinea-mcp==$version" \
             --body "Points the Claude Code plugin at delinea-mcp $version, now on PyPI: plugin version, pins and \`plugins/delinea/uv.lock\`, from \`scripts/bump-plugin-pin.sh\`. Merging moves \`release/current\` (plugin-release.yml). Close and reopen this PR to run the checks."
