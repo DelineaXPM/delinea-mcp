@@ -4,14 +4,13 @@
 #
 # The plugin pins a delinea-mcp that's already on PyPI: uv.lock records its
 # wheel hashes, which exist only after publish-pypi.yml uploads it. So after
-# a package release, a follow-up PR bumps the pin:
+# a stable release, publish-pypi.yml's bump-plugin job opens a PR that runs
+# scripts/bump-plugin-pin.sh <version>. Merging it runs this workflow.
 #
-#   plugins/delinea/pyproject.toml   version and delinea-mcp==<version>
-#   plugins/delinea/.claude-plugin/plugin.json   version
-#   uv lock --no-config --directory plugins/delinea
-#
-# Merging it runs this workflow. A plain (non-force) push refuses to move the
-# branch anywhere but forward.
+# The plugin version never goes backwards: the check below refuses a version
+# older than any main has had since release/current, and runs are serialized
+# so an older run can't push after a newer one. A plain (non-force) push
+# also refuses to move the branch anywhere but forward.
 name: plugin-release
 on:
   push:
@@ -20,6 +19,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Queue runs in order; a newer pending run replaces an older pending one.
+concurrency:
+  group: plugin-release
+  cancel-in-progress: false
 jobs:
   update-release-branch:
     name: update-release-branch
@@ -49,4 +52,16 @@ jobs:
           fi
           # Fails unless the pin is on PyPI and uv.lock matches it.
           uv lock --locked --no-config --directory plugins/delinea
+          # Never backwards: this version must be at least every plugin version
+          # main has had since the last publish, release/current included. That
+          # catches a stale bump PR merged after a newer one, and a manual run
+          # from a main left downgraded. Same version is fine (skill-only rerun).
+          manifest=plugins/delinea/.claude-plugin/plugin.json
+          for rev in origin/release/current $(git log --format=%H origin/release/current..HEAD -- "$manifest"); do
+            seen=$(git show "$rev:$manifest" | jq -r .version)
+            order=$(uv run --quiet scripts/version_order.py "$version" "$seen")
+            if [ "$order" = older ]; then
+              echo "main had plugin $seen at $rev; refusing to publish older $version"; exit 1
+            fi
+          done
       - run: git push origin "${GITHUB_SHA}:refs/heads/release/current"
