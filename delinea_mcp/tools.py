@@ -312,7 +312,7 @@ def _check_secret_approval(
 #   secret. Those scripts state the tools they require.
 
 _SCRIPT_TTL_SECONDS = 15 * 60
-_TOKEN_VAR = "DELINEA_ACCESS_TOKEN"
+_TOKEN_VAR = "DELINEA_ACCESS_TOKEN"  # nosec B105 - variable name, not a value
 _TOKEN_HINT = f"Set {_TOKEN_VAR} to a Secret Server access token"
 _SCRIPT_DIR: Path | None = None
 _SCRIPT_EXT = {"bash": ".sh", "powershell": ".ps1", "cmd": ".cmd"}
