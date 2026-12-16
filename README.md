@@ -303,8 +303,10 @@ behaviour annotations (read-only/destructive hints) via `tools/list`.
   load a secret's username and password into environment variables. Over
   `stdio` the server reads the secret and writes a private, self-deleting
   file of shell assignments, returning only its path; nothing else needs to
-  be installed. Over HTTP transports it returns a script that calls the API
-  (bash needs curl and jq).
+  be installed. Over HTTP transports the server reads the secret and returns
+  a script holding only a one-time code; running it collects the values
+  from `POST /handoff` (bash needs curl; PowerShell needs nothing extra; cmd
+  isn't supported). See `script_delivery`.
 - `check_secret_template(template_id)` - fetch secret template details.
 - `check_secret_template_field(template_id, field_id)` - check if a template contains a field.
 - `get_secret_template_field(field_id)` - retrieve details about a specific secret template field by ID.
@@ -324,8 +326,10 @@ behaviour annotations (read-only/destructive hints) via `tools/list`.
   store a value from the user's machine in a secret field, bypassing the
   model. Over `stdio`, `file:` sources are uploaded by the server directly
   and `env:`/`stdin` sources return a one-line command that runs the
-  server's own Python (`delinea_mcp.field_push`); over HTTP transports a
-  script is returned.
+  server's own Python (`delinea_mcp.field_push`). Over HTTP transports a
+  script is returned that reads the value locally and sends it to
+  `POST /handoff` with a one-time code; the server writes the field (bash
+  needs curl; PowerShell needs nothing extra; cmd isn't supported).
 - `bulk_user_response(user_ids, scenario, comment, confirm=False)` - opinionated
   incident combinator over the bulk-user operations API. Scenarios:
   `compromise`, `offboard`, `unlock`, `reenable`, `force_logout`; requires

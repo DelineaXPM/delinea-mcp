@@ -711,7 +711,10 @@ def get_secret_environment_variable(
             return {"error": f"Failed to read secret {secret_id}: {exc}"}
         if mode == "file":
             return _deliver_env_file(values, env, purpose)
-        code = handoff.issue_get_code(_assignments(values, env))
+        try:
+            code = handoff.issue_get_code(_assignments(values, env))
+        except handoff.HandoffBusy as exc:
+            return {"error": str(exc)}
         return _handoff_get_script(env, handoff_url, code)
 
     query = ""
@@ -1044,7 +1047,12 @@ def set_secret_field_environment_variable(
         handoff_url = _handoff_url()
         if handoff_url is None:
             return {"error": _NO_PUBLIC_URL}
-        code = handoff.issue_set_code(secret_id, field_slug, _checkout_params(comment))
+        try:
+            code = handoff.issue_set_code(
+                secret_id, field_slug, _checkout_params(comment)
+            )
+        except handoff.HandoffBusy as exc:
+            return {"error": str(exc)}
         return _handoff_set_script(env, handoff_url, code, read_cmd)
 
     url = f"{session.base_url}/api{put_path}"

@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from delinea_mcp.api import field_path, redact
+from delinea_mcp.api import field_path
 from delinea_mcp.session import SessionManager
 
 logger = logging.getLogger(__name__)
@@ -38,6 +38,9 @@ ROUTE = "/handoff"
 # Largest value accepted for a field write. Secret fields are small; this
 # keeps an unauthenticated route from buffering arbitrary uploads.
 MAX_VALUE_BYTES = 64 * 1024
+# Unredeemed codes held at once. Get codes hold secret values in memory, so
+# the store must not grow without bound when the tools are called in a loop.
+MAX_ACTIVE_CODES = 1000
 GONE = "This one-time code was already used or has expired; ask the assistant again."
 
 
@@ -55,12 +58,23 @@ _codes: dict[str, _Code] = {}
 _lock = threading.Lock()
 
 
+class HandoffBusy(RuntimeError):
+    """Too many codes are waiting to be used."""
+
+
 def _issue(code: _Code) -> str:
     value = secrets.token_urlsafe(32)
     now = time.time()
     with _lock:
         for old in [k for k, c in _codes.items() if c.expires < now]:
             del _codes[old]
+        # Refuse rather than evict: dropping a live code would break a
+        # script a user is about to run.
+        if len(_codes) >= MAX_ACTIVE_CODES:
+            raise HandoffBusy(
+                "Too many one-time codes are waiting to be used; try again "
+                "in a few minutes."
+            )
         _codes[value] = code
     return value
 
@@ -145,12 +159,16 @@ def mount_handoff_route(app: Any, origin_guard: Any = None) -> None:
         if code.kind == "get":
             return PlainTextResponse(code.payload)
 
+        too_large = PlainTextResponse("Value too large.\n", status_code=413)
         declared = request.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > MAX_VALUE_BYTES:
-            return PlainTextResponse("Value too large.\n", status_code=413)
-        body = await request.body()
-        if len(body) > MAX_VALUE_BYTES:
-            return PlainTextResponse("Value too large.\n", status_code=413)
+            return too_large
+        # Count while streaming: a chunked request has no Content-Length.
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_VALUE_BYTES:
+                return too_large
         try:
             # Same as a file: source in local mode: a trailing newline is
             # dropped.
@@ -160,9 +178,14 @@ def mount_handoff_route(app: Any, origin_guard: Any = None) -> None:
         try:
             message = await run_in_threadpool(_write_field, code, value)
         except Exception as exc:
-            logger.error("Handoff write to secret %s failed", code.secret_id)
+            # Neither the value nor the exception text (which can echo it)
+            # goes to the log or to this unauthenticated caller.
+            logger.error("Handoff field write failed (%s)", type(exc).__name__)
+            status = getattr(exc, "status_code", None)
+            reason = f" (HTTP {status})" if status else ""
             return PlainTextResponse(
-                redact(f"Failed to update field {code.field!r}: {exc}", value) + "\n",
+                f"Secret Server didn't accept the update{reason}. "
+                "Check the secret's permissions and the server log.\n",
                 status_code=502,
             )
         return PlainTextResponse(message)

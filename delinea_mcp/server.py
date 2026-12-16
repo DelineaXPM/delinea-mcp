@@ -456,8 +456,9 @@ def run_server(argv: list[str] | None = None) -> None:
 
                 @app.middleware("http")
                 async def log_requests(request: Request, call_next):
-                    # /handoff carries a one-time code and secret values.
-                    if request.url.path != handoff.ROUTE:
+                    # /handoff (and /handoff/, which redirects to it) carries a
+                    # one-time code and secret values.
+                    if request.url.path.rstrip("/") != handoff.ROUTE:
                         body = await request.body()
                         logger.debug(
                             "Request from %s to %s headers=%s body=%s",
@@ -504,8 +505,9 @@ def run_server(argv: list[str] | None = None) -> None:
 
                 @app.middleware("http")
                 async def log_requests(request: Request, call_next):
-                    # /handoff carries a one-time code and secret values.
-                    if request.url.path != handoff.ROUTE:
+                    # /handoff (and /handoff/, which redirects to it) carries a
+                    # one-time code and secret values.
+                    if request.url.path.rstrip("/") != handoff.ROUTE:
                         body = await request.body()
                         logger.debug(
                             "Request from %s to %s headers=%s body=%s",

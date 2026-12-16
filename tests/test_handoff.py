@@ -98,11 +98,13 @@ def test_unknown_missing_and_expired_codes(session, client):
     assert _post(client, code).status_code == 404
 
 
-def test_write_failure_is_redacted(session, client):
+def test_write_failure_reveals_nothing(session, client, caplog):
     code = handoff.issue_set_code(7, "api-key", None)
-    resp = _post(client, code, b"boom")
+    with caplog.at_level(logging.DEBUG):
+        resp = _post(client, code, b"boom")
     assert resp.status_code == 502
-    assert "boom" not in resp.text
+    for text in (resp.text, caplog.text):
+        assert "boom" not in text and "API rejected" not in text
 
 
 def test_oversized_value_refused(session, client):
@@ -110,6 +112,31 @@ def test_oversized_value_refused(session, client):
     resp = _post(client, code, b"x" * (handoff.MAX_VALUE_BYTES + 1))
     assert resp.status_code == 413
     assert not [c for c in session.calls if c[0] == "PUT"]
+
+
+def test_oversized_chunked_value_refused(session, client):
+    """A chunked body has no Content-Length; the limit still applies."""
+    code = handoff.issue_set_code(7, "api-key", None)
+    chunks = (b"x" * 4096 for _ in range(handoff.MAX_VALUE_BYTES // 4096 + 2))
+    resp = _post(client, code, chunks)
+    assert resp.status_code == 413
+    assert not [c for c in session.calls if c[0] == "PUT"]
+
+
+def test_active_codes_are_capped(session, monkeypatch):
+    monkeypatch.setattr(handoff, "MAX_ACTIVE_CODES", 2)
+    for _ in range(2):
+        assert isinstance(tools.get_secret_environment_variable(7, "bash"), str)
+    assert "Too many" in tools.get_secret_environment_variable(7, "bash")["error"]
+    assert (
+        "Too many"
+        in tools.set_secret_field_environment_variable(7, "k", "bash")["error"]
+    )
+    assert len(handoff._codes) == 2
+    # Expired codes free their slots.
+    for c in handoff._codes.values():
+        c.expires = 0
+    assert isinstance(tools.get_secret_environment_variable(7, "bash"), str)
 
 
 def test_cmd_and_missing_public_url_refused(session, monkeypatch):
@@ -151,9 +178,10 @@ def test_plain_http_warns_except_loopback(session, monkeypatch):
     assert "plain HTTP" not in tools.get_secret_environment_variable(7, "bash")
 
 
+@pytest.mark.parametrize("path", ["/handoff", "/handoff/"])
 @pytest.mark.parametrize("auth_mode", ["none", "oauth"])
 def test_server_mounts_route_and_debug_log_skips_it(
-    monkeypatch, tmp_path, caplog, auth_mode
+    monkeypatch, tmp_path, caplog, auth_mode, path
 ):
     cfg = {"auth_mode": auth_mode, "transport_mode": "sse", "debug": True}
     (tmp_path / "config.json").write_text(json.dumps(cfg))
@@ -174,7 +202,7 @@ def test_server_mounts_route_and_debug_log_skips_it(
 
     with caplog.at_level(logging.DEBUG):
         resp = TestClient(captured["app"]).post(
-            handoff.ROUTE, headers={handoff.CODE_HEADER: code}, content=b"s3cret"
+            path, headers={handoff.CODE_HEADER: code}, content=b"s3cret"
         )
     assert resp.status_code == 200
     assert "s3cret" not in caplog.text and code not in caplog.text
