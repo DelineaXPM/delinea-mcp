@@ -10,6 +10,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from delinea_mcp import (
+    handoff,
     secretserver_users,
     strongdm_tools,
     tool_guard,
@@ -455,18 +456,21 @@ def run_server(argv: list[str] | None = None) -> None:
 
                 @app.middleware("http")
                 async def log_requests(request: Request, call_next):
-                    body = await request.body()
-                    logger.debug(
-                        "Request from %s to %s headers=%s body=%s",
-                        request.client.host if request.client else "unknown",
-                        request.url.path,
-                        dict(request.headers),
-                        body.decode("utf-8", "replace"),
-                    )
+                    # /handoff carries a one-time code and secret values.
+                    if request.url.path != handoff.ROUTE:
+                        body = await request.body()
+                        logger.debug(
+                            "Request from %s to %s headers=%s body=%s",
+                            request.client.host if request.client else "unknown",
+                            request.url.path,
+                            dict(request.headers),
+                            body.decode("utf-8", "replace"),
+                        )
                     return await call_next(request)
 
             origin_guard = install_origin_guard(app, allowed_origins_for(cfg))
             mount_sse_routes(app, mcp, origin_guard=origin_guard)
+            handoff.mount_handoff_route(app, origin_guard)
             mount_streamable_http_routes(
                 app, manager, stateless=stateless, origin_guard=origin_guard
             )
@@ -500,14 +504,16 @@ def run_server(argv: list[str] | None = None) -> None:
 
                 @app.middleware("http")
                 async def log_requests(request: Request, call_next):
-                    body = await request.body()
-                    logger.debug(
-                        "Request from %s to %s headers=%s body=%s",
-                        request.client.host if request.client else "unknown",
-                        request.url.path,
-                        dict(request.headers),
-                        body.decode("utf-8", "replace"),
-                    )
+                    # /handoff carries a one-time code and secret values.
+                    if request.url.path != handoff.ROUTE:
+                        body = await request.body()
+                        logger.debug(
+                            "Request from %s to %s headers=%s body=%s",
+                            request.client.host if request.client else "unknown",
+                            request.url.path,
+                            dict(request.headers),
+                            body.decode("utf-8", "replace"),
+                        )
                     return await call_next(request)
 
             mount_oauth_routes(app, cfg)
@@ -518,6 +524,7 @@ def run_server(argv: list[str] | None = None) -> None:
             )
             origin_guard = install_origin_guard(app, allowed_origins_for(cfg))
             mount_sse_routes(app, mcp, guard, origin_guard=origin_guard)
+            handoff.mount_handoff_route(app, origin_guard)
             mount_streamable_http_routes(
                 app, manager, guard, stateless=stateless, origin_guard=origin_guard
             )

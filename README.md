@@ -102,6 +102,7 @@ with no config file at all.
   "port": 8000,
   "debug": false,
   "external_hostname": null,
+  "public_url": null,
   "allowed_origins": [],
   "max_result_bytes": null,
   "ssl_keyfile": null,
@@ -147,16 +148,27 @@ The configuration file supports the following keys:
   the `DELINEA_TLS_TRUST=bundled` environment variable to use Python's
   bundled CA list instead.
 - **script_delivery** - How the environment-variable tools hand over
-  credentials: `auto` (default) uses local handoff files for `stdio` and
-  returns scripts for `sse`; `file` or `inline` force one mode. Returned
-  scripts read the bearer token from `DELINEA_ACCESS_TOKEN` on the machine
-  that runs them; the server never puts its own session token in tool
-  output. With local
+  credentials. The server never puts its own session token in tool output.
+  - `auto` (default): `file` for `stdio`, `handoff` for `sse`.
+  - `file`: local handoff files (the server runs on the user's machine).
+  - `handoff`: the server reads or writes the secret itself and returns a
+    script holding only a one-time code. The script sends the code to
+    `POST /handoff` on this server to collect the values or deliver the new
+    one. A code works once, covers one secret, and expires after 5 minutes,
+    the same idea as HashiCorp Vault's response wrapping. Needs
+    `public_url` or `external_hostname`, needs users' machines to reach the
+    server, and needs one server process (codes are held in memory). Bash
+    scripts need curl; cmd isn't supported.
+  - `inline`: scripts call the Secret Server API directly with a token the
+    user sets in `DELINEA_ACCESS_TOKEN`.
+
+  With local
   handoff files, `set_secret_field_environment_variable` returns a command
   that runs `python -I -m delinea_mcp.field_push` with the server's Python.
   Isolated mode (`-I`) ignores the current directory, so the package must be
   installed in that Python (`uvx`, `pip install`, `uv sync` or the Docker
   image), not only present as source in the working directory.
+
 - **strongdm_enabled** - default `false`. Registers the experimental
   StrongDM preview tools. StrongDM, a Delinea company, will be fully
   supported in a future release.
@@ -179,6 +191,9 @@ The configuration file supports the following keys:
 - **port** - Port for the HTTP server in `sse` mode.
 - **debug** - Enable verbose logging.
 - **external_hostname** - Hostname used when constructing OAuth token audiences and always accepted as a browser `Origin`. Don't add HTTP(S) prefix or port.
+- **public_url** - Full URL users' machines reach this server at, e.g. `https://mcp.example.com`, for the
+  `handoff` script delivery. Set it when the server sits behind a reverse proxy; otherwise it is built from
+  `external_hostname`, `port` and the TLS settings.
 - **allowed_origins** - Extra browser origins allowed to call the MCP HTTP endpoints (`/mcp`, `/mcp/sse`, `/messages/`),
   e.g. `https://app.example.com`, or `https://app.example.com:*` for any port. Loopback origins and `external_hostname`
   are always allowed. A request carrying any other `Origin` header is answered with HTTP 403 (the DNS-rebinding

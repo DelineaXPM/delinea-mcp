@@ -729,7 +729,7 @@ def test_delivery_defaults_follow_transport(monkeypatch):
     monkeypatch.setitem(tools._CFG, "transport_mode", "stdio")
     assert tools._script_delivery() == "file"
     monkeypatch.setitem(tools._CFG, "transport_mode", "sse")
-    assert tools._script_delivery() == "inline"
+    assert tools._script_delivery() == "handoff"
 
 
 def test_inline_scripts_state_requirements(monkeypatch, fake_session):

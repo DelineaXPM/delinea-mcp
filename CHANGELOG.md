@@ -5,13 +5,22 @@
 ### Security
 
 - With inline script delivery (HTTP transports, or `script_delivery:
-  inline`), `get_secret_environment_variable` and
+inline`), `get_secret_environment_variable` and
   `set_secret_field_environment_variable` no longer embed the server's
   session bearer token in the scripts they return. That token reached the
   model, transcripts and logs, and it authorizes every tool. The scripts now
   read the token from `DELINEA_ACCESS_TOKEN`, which the user sets on the
   machine that runs them, and stop with a message when it's unset. Local
   stdio (file delivery, the default) never returned the token.
+- New `handoff` script delivery, now the default for HTTP transports. The
+  server reads or writes the secret with its own session and returns a
+  script holding only a one-time code. The script redeems the code at
+  `POST /handoff`. A code works once, covers one secret, and expires after
+  5 minutes. Users no longer set `DELINEA_ACCESS_TOKEN`, and bash scripts
+  no longer need `jq`. It needs `public_url` (new) or `external_hostname`
+  and a single server process. `cmd` isn't supported in this mode; use
+  PowerShell. `script_delivery: inline` keeps the `DELINEA_ACCESS_TOKEN`
+  scripts. With `debug` on, requests to `/handoff` are no longer logged.
 
 ### Plugin
 

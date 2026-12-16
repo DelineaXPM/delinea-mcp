@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from delinea_mcp.annotations import tool_metadata
 from delinea_mcp.api import field_path, redact, target_id_conflict
 
-from . import config, constants
+from . import config, constants, handoff
 from .session import SessionManager
 from .tool_guard import guard_tool
 
@@ -304,28 +304,131 @@ def _check_secret_approval(
 #   curl, jq or other tools are needed on the machine. Files are 0600 in a
 #   0700 directory, delete themselves when used, and expire after 15 minutes;
 #   only their paths are returned.
-# * Remote server (HTTP transports): the server can't write to the user's
-#   machine, so it returns a script that calls the API with an access token
-#   the user sets in ``DELINEA_ACCESS_TOKEN`` on their own machine. The
-#   server's session token is never put in tool output: it would reach the
-#   model, transcripts and logs, and it authorizes every tool, not just one
-#   secret. Those scripts state the tools they require.
+# * Remote server (HTTP transports, the default there): the server can't
+#   write to the user's machine. It does the Secret Server work with its own
+#   session and returns a script carrying only a one-time code, which the
+#   script sends to ``POST /handoff`` to collect the values or deliver the
+#   new one (see ``delinea_mcp.handoff``). Scripts need only curl (bash) or
+#   PowerShell, and need ``public_url`` or ``external_hostname`` to be set.
+# * ``script_delivery: inline``: scripts call the Secret Server API
+#   directly with an access token the user sets in ``DELINEA_ACCESS_TOKEN``.
+#
+# The server's session token is never put in tool output: it would reach
+# the model, transcripts and logs, and it authorizes every tool, not just
+# one secret.
 
 _SCRIPT_TTL_SECONDS = 15 * 60
 _TOKEN_VAR = "DELINEA_ACCESS_TOKEN"  # nosec B105 - variable name, not a value
 _TOKEN_HINT = f"Set {_TOKEN_VAR} to a Secret Server access token"
+_NO_REMOTE_CMD = (
+    "cmd scripts aren't available when the server runs remotely; "
+    "use environment='powershell' or 'bash'."
+)
+_NO_PUBLIC_URL = (
+    "This server doesn't know the URL users reach it at, so it can't hand "
+    "over the credential. An administrator must set public_url (or "
+    "external_hostname) in the server config."
+)
 _SCRIPT_DIR: Path | None = None
 _SCRIPT_EXT = {"bash": ".sh", "powershell": ".ps1", "cmd": ".cmd"}
 _SHELLS = tuple(_SCRIPT_EXT)
 
 
 def _script_delivery() -> str:
-    """Return ``"file"`` or ``"inline"`` for generated scripts."""
+    """Return ``"file"``, ``"handoff"`` or ``"inline"`` for generated scripts."""
     mode = str(_CFG.get("script_delivery", "auto")).lower()
-    if mode in {"file", "inline"}:
+    if mode in {"file", "handoff", "inline"}:
         return mode
     transport = str(_CFG.get("transport_mode", "stdio")).lower()
-    return "file" if transport == "stdio" else "inline"
+    return "file" if transport == "stdio" else "handoff"
+
+
+def _handoff_url() -> str | None:
+    base = handoff.public_base_url(_CFG)
+    return base + handoff.ROUTE if base else None
+
+
+def _http_warning(environment: str, url: str) -> str:
+    """A line warning that *url* sends values unencrypted, or ``""``."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    if parts.scheme != "http" or parts.hostname in ("localhost", "127.0.0.1", "::1"):
+        return ""
+    text = "Warning: sending over plain HTTP; the value is not encrypted in transit."
+    if environment == "bash":
+        return f"echo '{text}' >&2\n"
+    return f"Write-Warning '{text}'\n"
+
+
+def _handoff_get_script(environment: str, url: str, code: str) -> str:
+    """Script that redeems *code* and sets the variables it returns."""
+    header = f"{handoff.CODE_HEADER}: {code}"
+    if environment == "bash":
+        return (
+            "# Requires: curl\n"
+            + _http_warning(environment, url)
+            + f"_dmcp=\"$(curl -sS --fail-with-body -X POST -H '{header}' '{url}')\" "
+            "|| { printf '%s\\n' \"$_dmcp\" >&2; unset _dmcp; "
+            "return 1 2>/dev/null || exit 1; }\n"
+            'eval "$_dmcp"\n'
+            "unset _dmcp"
+        )
+    return (
+        _http_warning(environment, url)
+        + f"$_dmcp = Invoke-RestMethod -Method Post -Uri '{url}' "
+        f"-Headers @{{'{handoff.CODE_HEADER}' = '{code}'}}\n"
+        "Invoke-Expression $_dmcp\n"
+        "Remove-Variable _dmcp"
+    )
+
+
+def _handoff_set_script(environment: str, url: str, code: str, read_cmd: str) -> str:
+    """Script that reads the value locally and sends it with *code*."""
+    content_type = "text/plain; charset=utf-8"
+    if environment == "bash":
+        return (
+            "# Requires: curl\n" + _http_warning(environment, url) + f"{read_cmd}\n"
+            "printf '%s' \"$VALUE\" | curl -sS --fail-with-body -X POST "
+            f"-H '{handoff.CODE_HEADER}: {code}' -H 'Content-Type: {content_type}' "
+            f"--data-binary @- '{url}'\n"
+            "unset VALUE"
+        )
+    return (
+        _http_warning(environment, url) + f"{read_cmd}\n"
+        f"Invoke-RestMethod -Method Post -Uri '{url}' "
+        f"-Headers @{{'{handoff.CODE_HEADER}' = '{code}'}} "
+        f"-ContentType '{content_type}' -Body $Value\n"
+        "Remove-Variable Value"
+    )
+
+
+def _read_value_cmd(environment: str, source: str) -> str:
+    """Shell line that puts the value from *source* in ``VALUE``/``$Value``."""
+    if not (
+        source == "stdin" or source.startswith("env:") or source.startswith("file:")
+    ):
+        raise ValueError(
+            f"Unsupported source {source!r}; use 'stdin', 'env:VAR' or 'file:/path'"
+        )
+    kind, _, arg = source.partition(":")
+    if environment == "bash":
+        return {
+            "env": f'VALUE="${{{arg}}}"',
+            "file": f'VALUE="$(cat {arg})"',
+            "stdin": 'echo "Enter secret value:"; read -rs VALUE',
+        }[kind]
+    if environment == "powershell":
+        return {
+            "env": f"$Value = $env:{arg}",
+            "file": f'$Value = Get-Content -Raw "{arg}"',
+            "stdin": '$Value = Read-Host -Prompt "Enter secret value" -AsSecureString | ConvertFrom-SecureString -AsPlainText',
+        }[kind]
+    return {
+        "env": f"set VALUE=%{arg}%",
+        "file": f'set /p VALUE=<"{arg}"',
+        "stdin": "set /p VALUE=Enter secret value: ",
+    }[kind]
 
 
 def _shell(environment: str) -> str:
@@ -539,10 +642,12 @@ def get_secret_environment_variable(
     conversation. When the server runs locally (stdio), it reads the
     secret itself and writes a private, self-deleting file of shell
     assignments, returning only the file's path; nothing else needs to be
-    installed. Over HTTP transports it returns a script instead, which calls
-    the Secret Server REST API with an access token the user sets in the
-    ``DELINEA_ACCESS_TOKEN`` environment variable; the server's own token is
-    never included (bash needs curl and jq; powershell needs nothing extra).
+    installed. Over HTTP transports the server reads the secret itself and
+    returns a short script holding only a one-time code; running it collects
+    the values from this server and sets the variables (bash needs curl;
+    powershell needs nothing extra). The code works once and expires after
+    5 minutes. Neither the values nor the server's access token appear in
+    the script.
 
     A secret can require a comment or approval before use
     (``requiresComment`` / ``requiresApproval`` in ``get_secret(id,
@@ -587,7 +692,14 @@ def get_secret_environment_variable(
     }
     purpose = f"Exports {names['username']} and {names['password']}"
 
-    if _script_delivery() == "file":
+    mode = _script_delivery()
+    if mode != "file" and env == "cmd":
+        return {"error": _NO_REMOTE_CMD}
+    handoff_url = _handoff_url() if mode == "handoff" else None
+    if mode == "handoff" and handoff_url is None:
+        return {"error": _NO_PUBLIC_URL}
+
+    if mode in ("file", "handoff"):
         try:
             values = _handoff_values(
                 session, secret_id, names, _checkout_params(comment)
@@ -597,15 +709,11 @@ def get_secret_environment_variable(
         except Exception as exc:  # pragma: no cover - network failures
             logger.exception("Failed to read secret %s", secret_id)
             return {"error": f"Failed to read secret {secret_id}: {exc}"}
-        return _deliver_env_file(values, env, purpose)
+        if mode == "file":
+            return _deliver_env_file(values, env, purpose)
+        code = handoff.issue_get_code(_assignments(values, env))
+        return _handoff_get_script(env, handoff_url, code)
 
-    if env == "cmd":
-        return {
-            "error": (
-                "cmd scripts aren't available when the server runs remotely; "
-                "use environment='powershell' or 'bash'."
-            )
-        }
     query = ""
     if comment:
         from urllib.parse import quote
@@ -807,10 +915,12 @@ def set_secret_field_environment_variable(
       deletes itself when used or after 15 minutes. With ``stdin`` the user
       must run the command in their own terminal.
 
-    Over HTTP transports a script is returned instead (bash needs curl and
-    jq, cmd needs curl). It authenticates with an access token the user sets
-    in the ``DELINEA_ACCESS_TOKEN`` environment variable; the server's own
-    token is never included.
+    Over HTTP transports a short script is returned instead (bash needs
+    curl; powershell needs nothing extra; cmd isn't available). It reads
+    the value on the user's machine and sends it to this server with a
+    one-time code, and the server writes the field. The code allows one
+    write to this field only and expires after 5 minutes. The server's
+    access token is never included.
 
     The secret must already exist; ``create_secret_with_generated_password``
     or a placeholder value can create it.
@@ -927,21 +1037,22 @@ def set_secret_field_environment_variable(
             ),
         }
 
+    read_cmd = _read_value_cmd(env, source)
+    if _script_delivery() == "handoff":
+        if env == "cmd":
+            return {"error": _NO_REMOTE_CMD}
+        handoff_url = _handoff_url()
+        if handoff_url is None:
+            return {"error": _NO_PUBLIC_URL}
+        code = handoff.issue_set_code(secret_id, field_slug, _checkout_params(comment))
+        return _handoff_set_script(env, handoff_url, code, read_cmd)
+
     url = f"{session.base_url}/api{put_path}"
     if comment:
         from urllib.parse import quote
 
         url += f"?autoCheckout=true&autoCheckIn=true&autoComment={quote(comment)}"
     if env == "bash":
-        if source.startswith("env:"):
-            var_name = source[4:]
-            read_cmd = f'VALUE="${{{var_name}}}"'
-        elif source.startswith("file:"):
-            file_path = source[5:]
-            read_cmd = f'VALUE="$(cat {file_path})"'
-        else:  # stdin
-            read_cmd = 'echo "Enter secret value:"; read -rs VALUE'
-
         body = (
             "# Requires: curl, jq\n"
             f': "${{{_TOKEN_VAR}:?{_TOKEN_HINT}}}"\n'
@@ -955,15 +1066,6 @@ def set_secret_field_environment_variable(
             "unset VALUE"
         )
     elif env == "powershell":
-        if source.startswith("env:"):
-            var_name = source[4:]
-            read_cmd = f"$Value = $env:{var_name}"
-        elif source.startswith("file:"):
-            file_path = source[5:]
-            read_cmd = f'$Value = Get-Content -Raw "{file_path}"'
-        else:
-            read_cmd = '$Value = Read-Host -Prompt "Enter secret value" -AsSecureString | ConvertFrom-SecureString -AsPlainText'
-
         body = (
             f'if (-not $env:{_TOKEN_VAR}) {{ throw "{_TOKEN_HINT}" }}\n'
             f"{read_cmd}\n"
@@ -973,15 +1075,6 @@ def set_secret_field_environment_variable(
             f'Write-Host "Field {field_slug} updated on secret {secret_id}"'
         )
     elif env == "cmd":
-        if source.startswith("env:"):
-            var_name = source[4:]
-            read_cmd = f"set VALUE=%{var_name}%"
-        elif source.startswith("file:"):
-            file_path = source[5:]
-            read_cmd = f'set /p VALUE=<"{file_path}"'
-        else:
-            read_cmd = "set /p VALUE=Enter secret value: "
-
         body = (
             "REM Requires: curl\n"
             f"if not defined {_TOKEN_VAR} (echo {_TOKEN_HINT} & exit /b 1)\n"
