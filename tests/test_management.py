@@ -469,7 +469,8 @@ def test_set_secret_field_env_bash_stdin(monkeypatch):
     assert "curl" in script
     assert "PUT" in script
     assert "/v1/secrets/42/fields/api-key" in script
-    assert "tok123" in script
+    assert "tok123" not in script
+    assert "Bearer $DELINEA_ACCESS_TOKEN" in script
 
 
 def test_set_secret_field_env_bash_env_source(monkeypatch):

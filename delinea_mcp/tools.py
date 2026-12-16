@@ -305,10 +305,15 @@ def _check_secret_approval(
 #   0700 directory, delete themselves when used, and expire after 15 minutes;
 #   only their paths are returned.
 # * Remote server (HTTP transports): the server can't write to the user's
-#   machine, so it returns a script that calls the API with its current
-#   short-lived access token. Those scripts state the tools they require.
+#   machine, so it returns a script that calls the API with an access token
+#   the user sets in ``DELINEA_ACCESS_TOKEN`` on their own machine. The
+#   server's session token is never put in tool output: it would reach the
+#   model, transcripts and logs, and it authorizes every tool, not just one
+#   secret. Those scripts state the tools they require.
 
 _SCRIPT_TTL_SECONDS = 15 * 60
+_TOKEN_VAR = "DELINEA_ACCESS_TOKEN"
+_TOKEN_HINT = f"Set {_TOKEN_VAR} to a Secret Server access token"
 _SCRIPT_DIR: Path | None = None
 _SCRIPT_EXT = {"bash": ".sh", "powershell": ".ps1", "cmd": ".cmd"}
 _SHELLS = tuple(_SCRIPT_EXT)
@@ -535,8 +540,9 @@ def get_secret_environment_variable(
     secret itself and writes a private, self-deleting file of shell
     assignments, returning only the file's path; nothing else needs to be
     installed. Over HTTP transports it returns a script instead, which calls
-    the Secret Server REST API with the server's short-lived access token
-    (bash needs curl and jq; powershell needs nothing extra).
+    the Secret Server REST API with an access token the user sets in the
+    ``DELINEA_ACCESS_TOKEN`` environment variable; the server's own token is
+    never included (bash needs curl and jq; powershell needs nothing extra).
 
     A secret can require a comment or approval before use
     (``requiresComment`` / ``requiresApproval`` in ``get_secret(id,
@@ -610,9 +616,8 @@ def get_secret_environment_variable(
     password_url = (
         f"{session.base_url}/api/v1/secrets/{secret_id}/fields/password{query}"
     )
-    access_token = session.token
     if env == "bash":
-        auth = f'-H "Authorization: Bearer {access_token}"'
+        auth = f'-H "Authorization: Bearer ${_TOKEN_VAR}"'
         fail = (
             f"|| {{ echo 'Failed to read secret {secret_id}' >&2; "
             "return 1 2>/dev/null || exit 1; }\n"
@@ -620,6 +625,7 @@ def get_secret_environment_variable(
         pick = "'.items[] | select(.slug == \"%s\") | .itemValue // empty'"
         return (
             "# Requires: curl, jq\n"
+            f': "${{{_TOKEN_VAR}:?{_TOKEN_HINT}}}"\n'
             f"_dmcp_resp=\"$(curl -fsS {auth} '{url}')\" {fail}"
             f'_dmcp_pw="$(printf \'%s\' "$_dmcp_resp" | jq -r {pick % "password"})"\n'
             'if [ -z "$_dmcp_pw" ]; then\n'
@@ -632,7 +638,8 @@ def get_secret_environment_variable(
             "unset _dmcp_resp _dmcp_pw"
         )
     return (
-        f'$headers = @{{"Authorization" = "Bearer {access_token}"}}\n'
+        f'if (-not $env:{_TOKEN_VAR}) {{ throw "{_TOKEN_HINT}" }}\n'
+        f'$headers = @{{"Authorization" = "Bearer $env:{_TOKEN_VAR}"}}\n'
         f'$response = Invoke-RestMethod -Uri "{url}" -Headers $headers\n'
         '$usernameItem = $response.items | Where-Object { $_.slug -eq "username" }\n'
         '$passwordItem = $response.items | Where-Object { $_.slug -eq "password" }\n'
@@ -801,7 +808,9 @@ def set_secret_field_environment_variable(
       must run the command in their own terminal.
 
     Over HTTP transports a script is returned instead (bash needs curl and
-    jq, cmd needs curl).
+    jq, cmd needs curl). It authenticates with an access token the user sets
+    in the ``DELINEA_ACCESS_TOKEN`` environment variable; the server's own
+    token is never included.
 
     The secret must already exist; ``create_secret_with_generated_password``
     or a placeholder value can create it.
@@ -923,8 +932,6 @@ def set_secret_field_environment_variable(
         from urllib.parse import quote
 
         url += f"?autoCheckout=true&autoCheckIn=true&autoComment={quote(comment)}"
-    access_token = session.token
-
     if env == "bash":
         if source.startswith("env:"):
             var_name = source[4:]
@@ -937,9 +944,10 @@ def set_secret_field_environment_variable(
 
         body = (
             "# Requires: curl, jq\n"
+            f': "${{{_TOKEN_VAR}:?{_TOKEN_HINT}}}"\n'
             f"{read_cmd}\n"
             "jq -n --arg v \"$VALUE\" '{value: $v}' | curl -fsS -X PUT \\\n"
-            f'  -H "Authorization: Bearer {access_token}" \\\n'
+            f'  -H "Authorization: Bearer ${_TOKEN_VAR}" \\\n'
             f'  -H "Content-Type: application/json" \\\n'
             "  --data-binary @- \\\n"
             f"  '{url}' >/dev/null && \\\n"
@@ -957,8 +965,9 @@ def set_secret_field_environment_variable(
             read_cmd = '$Value = Read-Host -Prompt "Enter secret value" -AsSecureString | ConvertFrom-SecureString -AsPlainText'
 
         body = (
+            f'if (-not $env:{_TOKEN_VAR}) {{ throw "{_TOKEN_HINT}" }}\n'
             f"{read_cmd}\n"
-            f'$headers = @{{"Authorization" = "Bearer {access_token}"; "Content-Type" = "application/json"}}\n'
+            f'$headers = @{{"Authorization" = "Bearer $env:{_TOKEN_VAR}"; "Content-Type" = "application/json"}}\n'
             f'$body = @{{"value" = $Value}} | ConvertTo-Json\n'
             f'Invoke-RestMethod -Method Put -Uri "{url}" -Headers $headers -Body $body\n'
             f'Write-Host "Field {field_slug} updated on secret {secret_id}"'
@@ -975,8 +984,9 @@ def set_secret_field_environment_variable(
 
         body = (
             "REM Requires: curl\n"
+            f"if not defined {_TOKEN_VAR} (echo {_TOKEN_HINT} & exit /b 1)\n"
             f"{read_cmd}\n"
-            f'curl -s -X PUT -H "Authorization: Bearer {access_token}" '
+            f'curl -s -X PUT -H "Authorization: Bearer %{_TOKEN_VAR}%" '
             f'-H "Content-Type: application/json" '
             f'-d "{{\\"value\\": \\"%VALUE%\\"}}" '
             f'"{url}"\n'

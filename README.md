@@ -148,7 +148,10 @@ The configuration file supports the following keys:
   bundled CA list instead.
 - **script_delivery** - How the environment-variable tools hand over
   credentials: `auto` (default) uses local handoff files for `stdio` and
-  returns scripts for `sse`; `file` or `inline` force one mode. With local
+  returns scripts for `sse`; `file` or `inline` force one mode. Returned
+  scripts read the bearer token from `DELINEA_ACCESS_TOKEN` on the machine
+  that runs them; the server never puts its own session token in tool
+  output. With local
   handoff files, `set_secret_field_environment_variable` returns a command
   that runs `python -I -m delinea_mcp.field_push` with the server's Python.
   Isolated mode (`-I`) ignores the current directory, so the package must be

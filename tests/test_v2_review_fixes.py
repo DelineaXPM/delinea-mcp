@@ -747,6 +747,18 @@ def test_inline_scripts_state_requirements(monkeypatch, fake_session):
     )
 
 
+@pytest.mark.parametrize("shell", ["bash", "powershell", "cmd"])
+def test_inline_scripts_never_embed_session_token(monkeypatch, fake_session, shell):
+    """The server's session token must not reach tool output."""
+    monkeypatch.setitem(tools._CFG, "script_delivery", "inline")
+    outputs = [tools.set_secret_field_environment_variable(7, "k", shell)]
+    if shell != "cmd":
+        outputs.append(tools.get_secret_environment_variable(7, shell))
+    for script in outputs:
+        assert FakeSession.token not in script
+        assert "DELINEA_ACCESS_TOKEN" in script
+
+
 # --------------------------------------------------------------------------- #
 # Titles, registration and configuration                                      #
 # --------------------------------------------------------------------------- #

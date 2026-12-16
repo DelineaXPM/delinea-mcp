@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Security
+
+- With inline script delivery (HTTP transports, or `script_delivery:
+  inline`), `get_secret_environment_variable` and
+  `set_secret_field_environment_variable` no longer embed the server's
+  session bearer token in the scripts they return. That token reached the
+  model, transcripts and logs, and it authorizes every tool. The scripts now
+  read the token from `DELINEA_ACCESS_TOKEN`, which the user sets on the
+  machine that runs them, and stop with a message when it's unset. Local
+  stdio (file delivery, the default) never returned the token.
+
 ### Plugin
 
 - The plugin starts the server with `uv run --frozen` from its own committed
