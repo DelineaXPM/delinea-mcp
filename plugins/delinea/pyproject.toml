@@ -2,5 +2,5 @@
 name = "delinea-plugin"
 version = "3.1.0"
 description = "Locked runtime for the Delinea Claude Code plugin's MCP server"
-requires-python = ">=3.13"
+requires-python = "==3.15.3"
 dependencies = ["delinea-mcp==3.1.0"]
